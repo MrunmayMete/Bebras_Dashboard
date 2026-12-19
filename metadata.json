@@ -1,0 +1,6 @@
+{
+  "name": "Bebras Skills Dashboard",
+  "description": "Upload Bebras student response files and skill maps to explore computational thinking strengths, tier progression, clustering, DINA cognitive diagnosis, and Prototype vs. Propagate t-tests.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
