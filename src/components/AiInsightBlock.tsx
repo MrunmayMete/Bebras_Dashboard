@@ -12,6 +12,22 @@ interface AiInsightBlockProps {
   getData: () => SectionInsightData;
 }
 
+function resolveInsightsEndpoint(): string {
+  const raw = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  if (!raw) return '/api/insights';
+  try {
+    const parsed = new URL(raw);
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password) {
+      return `${raw}/api/insights`;
+    }
+  } catch {
+    // Fall back to relative endpoint if env value is invalid.
+  }
+  return '/api/insights';
+}
+
+const INSIGHTS_ENDPOINT = resolveInsightsEndpoint();
+
 export function AiInsightBlock({
   sectionKey,
   sectionTitle,
@@ -28,11 +44,18 @@ export function AiInsightBlock({
     setError(null);
     try {
       const data = getData();
-      const resp = await fetch('/api/insights', {
+      const resp = await fetch(INSIGHTS_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sectionKey, data }),
       });
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setError(
+          'AI insights require a running backend server. If viewing this site on GitHub Pages, deploy server.ts separately and configure VITE_API_BASE_URL.',
+        );
+        return;
+      }
       const json = (await resp.json()) as { text?: string; model?: string; error?: string };
       if (!resp.ok || !json.text) {
         setError(json.error || `Could not generate insights (HTTP ${resp.status}).`);

@@ -208,11 +208,55 @@ function sanitizeExtractedData(raw: unknown): {
   return { stats, tables, notes };
 }
 
+function buildAllowedOrigins(): Set<string> {
+  const origins = new Set<string>(['https://mrunmaymete.github.io']);
+  const candidates = [
+    process.env.APP_URL || '',
+    ...(process.env.ALLOWED_ORIGINS || '').split(','),
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        origins.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin entries.
+    }
+  }
+  return origins;
+}
+
+const ALLOWED_ORIGINS = buildAllowedOrigins();
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
-  app.post('/api/insights', async (req, res) => {
+  const applyInsightsCors: express.RequestHandler = (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && ALLOWED_ORIGINS.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      if (origin && !ALLOWED_ORIGINS.has(origin)) {
+        res.status(403).end();
+        return;
+      }
+      res.status(204).end();
+      return;
+    }
+    next();
+  };
+
+  app.options('/api/insights', applyInsightsCors);
+
+  app.post('/api/insights', applyInsightsCors, async (req, res) => {
     const sectionKey = typeof req.body?.sectionKey === 'string' ? req.body.sectionKey.trim() : '';
     const sec = ALLOWED_SECTIONS.get(sectionKey);
     if (!sec) {
