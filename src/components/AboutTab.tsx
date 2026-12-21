@@ -6,27 +6,23 @@ export function AboutTab() {
       <div className="border-b border-hairline pb-4">
         <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">About Dashboard</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Reference guide to the Bebras scoring pipeline, Q-matrix matching, DINA cognitive diagnosis, statistical tests, and recommendations.
+          Reference summary of how scores, skill maps, and statistics are calculated.
         </p>
       </div>
 
-      <section className="rounded border border-hairline bg-panel p-5 space-y-2 text-sm leading-relaxed text-ink">
-        <h2 className="font-serif text-lg font-medium">Data pipeline (Stages 1–3)</h2>
-        <p className="text-ink-soft">
-          <strong>Stage 1 — Ingestion & Role Detection:</strong> Upload CSV or Excel files. Filenames containing “raw data” or “framework” are categorized automatically; Excel sheets and unrecognized files ask for confirmation. Duplicate student usernames keep the last recorded row, while blank and placeholder usernames (such as NA or 0) stay as separate entries so valid students are never dropped.
-        </p>
-        <p className="text-ink-soft">
-          <strong>Stage 2 — Question Matching & Tiering:</strong> Question columns are located between the “Team Leader Standard” and “Team Rank” anchors (excluding all-blank columns) and matched to the Q-matrix framework using exact, word-boundary, and substring matching. Matched items are split evenly into Easy, Medium, and Hard thirds.
-        </p>
-        <p className="text-ink-soft">
-          <strong>Stage 3 — DINA CDM & Q-matrix Comparison:</strong> Upload multiple Q-matrices to flag disputed skill tags and resolve them by majority vote or response-data residual minimization. The DINA EM model estimates item slip (s), guess (g), and marginal mastery probabilities across all 2⁸ = 256 latent skill profiles.
-        </p>
+      <section className="rounded border border-hairline bg-panel p-5 space-y-2 text-sm text-ink">
+        <h2 className="font-serif text-lg font-medium">Data pipeline</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-xs text-ink-soft">
+          <li><strong>Stage 1 — Upload:</strong> Auto-detects raw and framework files; duplicate usernames keep the last row.</li>
+          <li><strong>Stage 2 — Matching:</strong> Matches question columns to the Q-matrix and splits them into Easy, Medium, and Hard tiers.</li>
+          <li><strong>Stage 3 — CDM & Compare:</strong> Resolves Q-matrix disputes and fits the DINA model across 2⁸ skill profiles.</li>
+        </ul>
       </section>
 
       <section className="rounded border border-hairline bg-panel p-5">
         <h2 className="font-serif text-lg font-medium text-ink">Official Bebras scoring scale</h2>
         <p className="mt-1 text-xs text-ink-soft">
-          Overall skill percentages and bonus-free total scores sum raw points and theoretical bounds across tiers first, then normalize once to a clamped 0–100% scale.
+          Bonus-free scores sum raw points across tiers and normalize to 0–100%.
         </p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full border-collapse text-xs">
@@ -68,17 +64,13 @@ export function AboutTab() {
         </div>
       </section>
 
-      <section className="rounded border border-hairline bg-panel p-5 space-y-2 text-xs leading-relaxed text-ink-soft">
-        <h2 className="font-serif text-lg font-medium text-ink">Statistical methods & AI verification</h2>
-        <p>
-          <strong>T-test comparison:</strong> Runs both Student’s (equal variance) and Welch’s (unequal variance) independent two-sample t-tests, uses an F-test (p ≥ 0.05) to recommend the safer test, and reports Cohen’s d effect size with 95% Welch confidence intervals.
-        </p>
-        <p>
-          <strong>Clustering:</strong> Groups schools hierarchically using average linkage across three selectable distance metrics (average absolute % difference, Euclidean, or binary Hamming mastery distance).
-        </p>
-        <p>
-          <strong>AI summaries:</strong> Generated on the server using the Gemini API configured in your workspace environment, with client-side numeric verification that highlights any number not directly matched inside the section’s underlying data tables.
-        </p>
+      <section className="rounded border border-hairline bg-panel p-5 space-y-2 text-xs text-ink-soft">
+        <h2 className="font-serif text-lg font-medium text-ink">Statistical methods</h2>
+        <ul className="list-disc space-y-1.5 pl-5">
+          <li><strong>T-tests:</strong> Student’s and Welch’s tests with F-test selection, Cohen’s d, and 95% CIs.</li>
+          <li><strong>Clustering:</strong> Average-linkage school grouping by % difference, Euclidean, or Hamming distance.</li>
+          <li><strong>AI summaries:</strong> Generated server-side with automatic numeric matching against section tables.</li>
+        </ul>
       </section>
     </div>
   );

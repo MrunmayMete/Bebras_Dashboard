@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
+  ArrowRight,
   Database,
   FileSpreadsheet,
   FlaskConical,
@@ -27,7 +27,7 @@ interface UploadTabProps {
   showRawReconsiderBanner: boolean;
   usingResolvedQ: string | null;
   uploadError: string | null;
-  onFilesSelected: (files: FileList) => void;
+  onFilesSelected: (files: FileList, targetRole?: 'raw' | 'framework') => void;
   onLoadSampleData: () => void;
   onSelectActiveRaw: (id: number) => void;
   onSelectActiveFramework: (id: number) => void;
@@ -38,6 +38,159 @@ interface UploadTabProps {
   onWizardGoToCompareQ: () => void;
   onDismissRawReconsider: () => void;
   onOpenDashboard: () => void;
+}
+
+interface BucketProps {
+  role: 'raw' | 'framework';
+  title: string;
+  dropLabel: string;
+  buttonLabel: string;
+  emptyLabel: string;
+  files: CsvLibraryEntry[];
+  activeId: number | null;
+  resolvedLabel?: string | null;
+  accent: 'accent' | 'slate';
+  icon: React.ComponentType<{ className?: string }>;
+  onFilesSelected: (files: FileList, role: 'raw' | 'framework') => void;
+  onSelectActive: (id: number) => void;
+  onRemove: (id: number) => void;
+}
+
+function UploadBucket({
+  role,
+  title,
+  dropLabel,
+  buttonLabel,
+  emptyLabel,
+  files,
+  activeId,
+  resolvedLabel,
+  accent,
+  icon: Icon,
+  onFilesSelected,
+  onSelectActive,
+  onRemove,
+}: BucketProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const isSlate = accent === 'slate';
+  const dragClass = isSlate ? 'border-slate-blue bg-slate-blue-soft/40' : 'border-accent bg-accent-soft/50';
+  const hoverClass = isSlate ? 'hover:border-slate-blue/60' : 'hover:border-accent/60';
+  const iconColor = isSlate ? 'text-slate-blue' : 'text-accent';
+  const btnClass = isSlate
+    ? 'bg-slate-blue text-white hover:opacity-90'
+    : 'bg-accent text-white hover:bg-accent-hover';
+  const activeItemClass = isSlate
+    ? 'border-slate-blue bg-slate-blue-soft/60'
+    : 'border-accent bg-accent-soft/50';
+
+  return (
+    <section
+      className="flex flex-col rounded border border-hairline bg-panel p-5"
+      aria-label={title}
+    >
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-base font-serif font-medium text-ink">
+          <Icon className={`h-4 w-4 shrink-0 ${iconColor}`} aria-hidden="true" />
+          <h2>{title}</h2>
+        </div>
+        <span className="font-mono text-xs text-ink-soft tabular-nums">{files.length} loaded</span>
+      </div>
+
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            onFilesSelected(e.dataTransfer.files, role);
+          }
+        }}
+        className={`flex min-h-[180px] flex-col items-center justify-center rounded border-2 border-dashed px-5 py-7 text-center transition-colors ${
+          dragging ? dragClass : `border-hairline bg-canvas ${hoverClass}`
+        }`}
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".csv,.xlsx,.xls"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              onFilesSelected(e.target.files, role);
+              e.target.value = '';
+            }
+          }}
+        />
+        <Upload className={`h-6 w-6 ${iconColor}`} aria-hidden="true" />
+        <p className="mt-2.5 text-sm font-medium text-ink">{dropLabel}</p>
+        <p className="mt-0.5 text-xs text-ink-soft">CSV or Excel</p>
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          className={`mt-4 rounded px-4 py-2 text-xs font-semibold transition-colors ${btnClass}`}
+        >
+          {buttonLabel}
+        </button>
+      </div>
+
+      {resolvedLabel && (
+        <div className="mt-3 rounded border border-accent/40 bg-accent-soft/50 px-3 py-2 text-xs text-ink">
+          Active Q-matrix: <span className="font-semibold">{resolvedLabel}</span>
+        </div>
+      )}
+
+      <div className="mt-4 flex-1">
+        {files.length === 0 ? (
+          <p className="text-xs text-ink-soft">{emptyLabel}</p>
+        ) : (
+          <div className="space-y-2">
+            {files.map((f) => {
+              const active = activeId === f.id && !resolvedLabel;
+              const meta =
+                role === 'raw'
+                  ? `${Math.max(0, f.rows.length - 1)} rows · ${f.rows[0]?.length ?? 0} cols`
+                  : `${Math.max(0, f.rows.length - 1)} questions`;
+              return (
+                <div
+                  key={f.id}
+                  className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs ${
+                    active ? activeItemClass : 'border-hairline bg-canvas'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectActive(f.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="truncate font-medium text-ink">{f.label}</div>
+                    <div className="text-ink-soft">
+                      {meta}
+                      {active ? ' · Active' : ''}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(f.id)}
+                    aria-label={`Remove ${f.label}`}
+                    className="rounded p-1 text-ink-soft hover:bg-panel hover:text-rust"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }
 
 export function UploadTab({
@@ -63,14 +216,9 @@ export function UploadTab({
   onDismissRawReconsider,
   onOpenDashboard,
 }: UploadTabProps) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [dragging, setDragging] = useState(false);
-
   const rawFiles = library.filter((f) => f.role === 'raw');
   const fwFiles = library.filter((f) => f.role === 'framework');
-  const hasRaw = activeRawId !== null;
-  const hasFw = activeFrameworkId !== null || usingResolvedQ !== null;
-  const ready = hasRaw && hasFw;
+  const ready = activeRawId !== null && (activeFrameworkId !== null || usingResolvedQ !== null);
 
   return (
     <div className="space-y-6">
@@ -78,76 +226,34 @@ export function UploadTab({
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Data Upload</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            Load one or more Bebras raw score files and Q-matrix framework files (CSV or Excel) to begin analysis.
+            Drop or upload your raw dataset and Q-matrix framework below, or use sample data.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {ready && (
           <button
             type="button"
-            onClick={onLoadSampleData}
-            className="inline-flex items-center gap-2 rounded border border-hairline bg-panel px-3.5 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent hover:text-accent"
+            onClick={onOpenDashboard}
+            className="inline-flex items-center gap-2 rounded bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
           >
-            <FlaskConical className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-            Load sample data
+            Open Dashboard
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          {ready && (
-            <button
-              type="button"
-              onClick={onOpenDashboard}
-              className="inline-flex items-center gap-2 rounded bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
-            >
-              Open Dashboard
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* 3-step setup progress card */}
-      <section className="rounded border border-hairline bg-panel p-5" aria-label="Setup steps">
-        <div className="grid gap-4 md:grid-cols-3">
-          {[
-            {
-              step: '01',
-              title: 'Upload raw scores',
-              desc: 'Student-level Bebras CSV/Excel export with question columns between Team Leader Standard and Team Rank.',
-              done: hasRaw,
-            },
-            {
-              step: '02',
-              title: 'Upload Q-matrix framework',
-              desc: 'Maps each question row to the 8 Bebras computational thinking skills (0/1). Upload multiple to compare disagreements.',
-              done: hasFw,
-            },
-            {
-              step: '03',
-              title: 'Explore insights',
-              desc: 'Inspect descriptive, diagnostic, and prescriptive views, run DINA CDM, t-tests, and print the report.',
-              done: ready,
-            },
-          ].map((s) => (
-            <div key={s.step} className="rounded border border-hairline bg-canvas p-3.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono font-medium text-ink-soft">STEP {s.step}</span>
-                {s.done && (
-                  <span className="inline-flex items-center gap-1 font-medium text-accent">
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Done
-                  </span>
-                )}
-              </div>
-              <div className="mt-1.5 text-sm font-semibold text-ink">{s.title}</div>
-              <p className="mt-1 text-xs leading-relaxed text-ink-soft">{s.desc}</p>
-            </div>
-          ))}
+      {uploadError && (
+        <div className="flex items-center gap-2 rounded border border-rust/30 bg-rust-soft p-3 text-xs text-rust">
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{uploadError}</span>
         </div>
-      </section>
+      )}
 
       {showRawReconsiderBanner && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-amber/40 bg-amber-soft p-4 text-xs text-ink">
           <div className="flex items-start gap-2.5">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
             <div>
-              <span className="font-semibold">Raw dataset switched.</span> You have multiple Q-matrix frameworks loaded — consider re-checking Q-matrix agreement or re-running CDM for this dataset.
+              <span className="font-semibold">Raw dataset switched.</span> Re-check Q-matrix agreement or re-run CDM if needed.
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -175,7 +281,7 @@ export function UploadTab({
                   {frameworkCandidates.length} Q-matrix frameworks detected
                 </div>
                 <p className="mt-0.5 text-ink-soft">
-                  You can inspect disagreements and resolve them in CDM Analysis, or continue immediately with the first framework as default.
+                  Compare disagreements in CDM Analysis or continue with the first file.
                 </p>
               </div>
             </div>
@@ -199,67 +305,41 @@ export function UploadTab({
         </div>
       )}
 
-      {/* Unified dropzone */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-            onFilesSelected(e.dataTransfer.files);
-          }
-        }}
-        className={`rounded border-2 border-dashed p-8 text-center transition-colors ${
-          dragging ? 'border-accent bg-accent-soft/50' : 'border-hairline bg-panel hover:border-accent/60'
-        }`}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".csv,.xlsx,.xls"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              onFilesSelected(e.target.files);
-              e.target.value = '';
-            }
-          }}
+      {/* Two dedicated upload buckets */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <UploadBucket
+          role="raw"
+          title="Raw dataset"
+          dropLabel="Drop raw score files here"
+          buttonLabel="Upload raw dataset"
+          emptyLabel="No raw dataset uploaded yet."
+          files={rawFiles}
+          activeId={activeRawId}
+          accent="accent"
+          icon={Database}
+          onFilesSelected={onFilesSelected}
+          onSelectActive={onSelectActiveRaw}
+          onRemove={onRemoveLibraryItem}
         />
-        <Upload className="mx-auto h-7 w-7 text-accent" aria-hidden="true" />
-        <h2 className="mt-3 font-serif text-lg font-medium text-ink">Drop CSV or Excel files here</h2>
-        <p className="mt-1 text-xs text-ink-soft">
-          Files named with “raw data” or “framework” are classified automatically. All processing runs locally in your browser.
-        </p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="rounded bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
-          >
-            Choose files
-          </button>
-          <button
-            type="button"
-            onClick={onLoadSampleData}
-            className="rounded border border-hairline bg-canvas px-4 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent hover:text-accent"
-          >
-            Try with sample Brahmagupta data
-          </button>
-        </div>
-        {uploadError && (
-          <div className="mx-auto mt-4 flex max-w-lg items-center justify-center gap-2 rounded border border-rust/30 bg-rust-soft p-2.5 text-xs text-rust">
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{uploadError}</span>
-          </div>
-        )}
+
+        <UploadBucket
+          role="framework"
+          title="Q-matrix framework"
+          dropLabel="Drop Q-matrix files here"
+          buttonLabel="Upload Q-matrix"
+          emptyLabel="No Q-matrix framework uploaded yet."
+          files={fwFiles}
+          activeId={activeFrameworkId}
+          resolvedLabel={usingResolvedQ}
+          accent="slate"
+          icon={Layers}
+          onFilesSelected={onFilesSelected}
+          onSelectActive={onSelectActiveFramework}
+          onRemove={onRemoveLibraryItem}
+        />
       </div>
 
-      {/* Pending Excel sheets */}
+      {/* Pending multi-sheet Excel confirmation */}
       {pendingXlsxSheets.length > 0 && (
         <section className="rounded border border-hairline bg-panel p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink">
@@ -308,7 +388,7 @@ export function UploadTab({
         </section>
       )}
 
-      {/* Pending unassigned CSV files */}
+      {/* Pending unassigned files (if any) */}
       {pendingUnassigned.length > 0 && (
         <section className="rounded border border-hairline bg-panel p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink">
@@ -354,106 +434,18 @@ export function UploadTab({
         </section>
       )}
 
-      {/* Loaded library */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded border border-hairline bg-panel p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <Database className="h-4 w-4 text-accent" aria-hidden="true" />
-              Raw score datasets
-            </div>
-            <span className="font-mono text-xs text-ink-soft tabular-nums">{rawFiles.length} loaded</span>
-          </div>
-          {rawFiles.length === 0 ? (
-            <p className="text-xs text-ink-soft">No raw score files loaded yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {rawFiles.map((f) => {
-                const active = activeRawId === f.id;
-                return (
-                  <div
-                    key={f.id}
-                    className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs ${
-                      active ? 'border-accent bg-accent-soft/50' : 'border-hairline bg-canvas'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectActiveRaw(f.id)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="truncate font-medium text-ink">{f.label}</div>
-                      <div className="text-ink-soft">
-                        {Math.max(0, f.rows.length - 1)} student rows · {f.rows[0]?.length ?? 0} cols
-                        {active ? ' · Active' : ''}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveLibraryItem(f.id)}
-                      aria-label={`Remove ${f.label}`}
-                      className="rounded p-1 text-ink-soft hover:bg-panel hover:text-rust"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="rounded border border-hairline bg-panel p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <Layers className="h-4 w-4 text-slate-blue" aria-hidden="true" />
-              Q-matrix frameworks
-            </div>
-            <span className="font-mono text-xs text-ink-soft tabular-nums">{fwFiles.length} loaded</span>
-          </div>
-          {usingResolvedQ && (
-            <div className="mb-2 rounded border border-accent/40 bg-accent-soft/50 px-3 py-2 text-xs text-ink">
-              Active Q-matrix: <span className="font-semibold">{usingResolvedQ}</span>
-            </div>
-          )}
-          {fwFiles.length === 0 ? (
-            <p className="text-xs text-ink-soft">No framework files loaded yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {fwFiles.map((f) => {
-                const active = activeFrameworkId === f.id && !usingResolvedQ;
-                return (
-                  <div
-                    key={f.id}
-                    className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-xs ${
-                      active ? 'border-slate-blue bg-slate-blue-soft/60' : 'border-hairline bg-canvas'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectActiveFramework(f.id)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="truncate font-medium text-ink">{f.label}</div>
-                      <div className="text-ink-soft">
-                        {Math.max(0, f.rows.length - 1)} question rows
-                        {active ? ' · Active' : ''}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveLibraryItem(f.id)}
-                      aria-label={`Remove ${f.label}`}
-                      className="rounded p-1 text-ink-soft hover:bg-panel hover:text-rust"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+      {/* Single sample data action to proceed straight to the dashboard */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-hairline bg-panel px-5 py-4">
+        <span className="text-xs text-ink-soft">No files ready yet?</span>
+        <button
+          type="button"
+          onClick={onLoadSampleData}
+          className="inline-flex items-center gap-2 rounded border border-hairline bg-canvas px-4 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent hover:text-accent"
+        >
+          <FlaskConical className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+          Load sample data &amp; open dashboard
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </div>
     </div>
   );

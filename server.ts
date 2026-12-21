@@ -254,6 +254,10 @@ async function startServer() {
     next();
   };
 
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+
   app.options('/api/insights', applyInsightsCors);
 
   app.post('/api/insights', applyInsightsCors, async (req, res) => {
@@ -273,7 +277,7 @@ async function startServer() {
     const ai = getAiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'No GEMINI_API_KEY is configured on the server yet. Add it in Settings > Secrets to enable AI insights.',
+        error: 'No GEMINI_API_KEY is configured on the server yet. Set GEMINI_API_KEY in your server environment to enable AI insights.',
       });
       return;
     }

@@ -57,7 +57,7 @@ export function LogTab({
       <div className="border-b border-hairline pb-4">
         <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Processing Log</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Audit every automatic column match, deduplication decision, and question tier assignment — override any mapping directly.
+          Review detected columns and question matches, or override any mapping below.
         </p>
       </div>
 
@@ -68,19 +68,16 @@ export function LogTab({
           <div className="rounded border border-hairline bg-canvas p-3">
             <div className="text-[11px] uppercase tracking-wider text-ink-soft">Duplicate rows removed</div>
             <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">{duplicatesRemoved}</div>
-            <div className="text-[11px] text-ink-soft">Last occurrence kept per username</div>
           </div>
           <div className="rounded border border-hairline bg-canvas p-3">
             <div className="text-[11px] uppercase tracking-wider text-ink-soft">Blank usernames kept</div>
             <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">{blankUsernameRows}</div>
-            <div className="text-[11px] text-ink-soft">Never merged as duplicates</div>
           </div>
           <div className="rounded border border-hairline bg-canvas p-3">
             <div className="text-[11px] uppercase tracking-wider text-ink-soft">Placeholder usernames kept</div>
             <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">
               {placeholderUsernameRows.length}
             </div>
-            <div className="text-[11px] text-ink-soft">e.g. NA, 0, test kept separate</div>
           </div>
         </div>
         {duplicateGroups.length > 0 && (

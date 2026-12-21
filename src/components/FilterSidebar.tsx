@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ChevronDown, Filter, RotateCcw, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, RotateCcw, X } from 'lucide-react';
 import type { MasterySource } from '../lib/types';
 
 export interface FilterDef {
@@ -23,7 +23,7 @@ interface FilterSidebarProps {
   totalCount: number;
 }
 
-function MultiFilterDropdown({
+function TopFilterDropdown({
   def,
   selected,
   onToggle,
@@ -36,6 +36,25 @@ function MultiFilterDropdown({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState('');
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setExpanded(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [expanded]);
 
   const filteredOpts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -43,48 +62,69 @@ function MultiFilterDropdown({
     return def.options.filter((o) => o.toLowerCase().includes(q));
   }, [def.options, search]);
 
+  const hasSelection = selected.size > 0;
+
   return (
-    <div className="rounded border border-hairline bg-canvas">
+    <div ref={wrapperRef} className="relative">
       <button
         type="button"
         onClick={() => setExpanded((e) => !e)}
-        className="flex w-full items-center justify-between px-2.5 py-2 text-left text-xs font-medium text-ink"
+        aria-expanded={expanded}
+        className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+          hasSelection
+            ? 'border-accent bg-accent-soft text-accent'
+            : 'border-hairline bg-canvas text-ink hover:border-accent/60'
+        }`}
       >
-        <span className="truncate">{def.label}</span>
-        <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-ink-soft">
-          {selected.size > 0 && <span className="font-mono text-accent">{selected.size}</span>}
-          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </span>
+        <span className="max-w-[140px] truncate">{def.label}</span>
+        {hasSelection && <span className="font-mono text-[11px] font-semibold">({selected.size})</span>}
+        <ChevronDown
+          className={`h-3 w-3 shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
       </button>
+
       {expanded && (
-        <div className="space-y-1.5 border-t border-hairline bg-panel p-2">
-          <div className="flex items-center gap-1.5">
+        <div className="absolute left-0 top-full z-40 mt-1.5 w-[236px] rounded border border-hairline bg-panel p-2 shadow-lg">
+          <div className="mb-1.5 flex items-center gap-1.5">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={`Search ${def.label}…`}
               aria-label={`Search ${def.label}`}
+              autoFocus
               className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-[11px] text-ink focus:border-accent focus:outline-none"
             />
-            {selected.size > 0 && (
-              <button type="button" onClick={onClear} className="shrink-0 text-[11px] text-accent hover:underline">
+            {hasSelection && (
+              <button
+                type="button"
+                onClick={onClear}
+                className="shrink-0 text-[11px] font-medium text-accent hover:underline"
+              >
                 Clear
               </button>
             )}
           </div>
-          <div className="max-h-[160px] space-y-0.5 overflow-y-auto">
-            {filteredOpts.map((opt) => (
-              <label key={opt} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-panel-subtle">
-                <input
-                  type="checkbox"
-                  checked={selected.has(opt)}
-                  onChange={() => onToggle(opt)}
-                  className="accent-accent"
-                />
-                <span className="truncate text-ink">{opt}</span>
-              </label>
-            ))}
+          <div className="max-h-[200px] space-y-0.5 overflow-y-auto">
+            {filteredOpts.length === 0 ? (
+              <div className="px-1.5 py-2 text-[11px] text-ink-soft">No matches</div>
+            ) : (
+              filteredOpts.map((opt) => (
+                <label
+                  key={opt}
+                  className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-panel-subtle"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected.has(opt)}
+                    onChange={() => onToggle(opt)}
+                    className="accent-accent"
+                  />
+                  <span className="truncate text-ink">{opt}</span>
+                </label>
+              ))
+            )}
           </div>
         </div>
       )}
@@ -110,51 +150,33 @@ export function FilterSidebar({
 
   if (!open) return null;
 
-  const panelBody = (
-    <div className="flex h-full max-h-screen flex-col bg-panel">
-      <div className="flex items-center justify-between border-b border-hairline px-4 py-3.5">
-        <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <Filter className="h-4 w-4 text-accent" aria-hidden="true" />
-          <span>Filters</span>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded p-1 text-ink-soft hover:bg-panel-subtle hover:text-ink"
-          aria-label="Close filter sidebar"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+  return (
+    <div
+      className="no-print border-b border-hairline bg-panel px-4 py-2 lg:px-6"
+      aria-label="Filters and mastery source"
+    >
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <label htmlFor="masterySourceSelect" className="text-[11px] font-semibold uppercase tracking-wider text-ink-soft">
+              Source
+            </label>
+            <select
+              id="masterySourceSelect"
+              value={masterySource}
+              onChange={(e) => onChangeMasterySource(e.target.value as MasterySource)}
+              className="rounded border border-hairline bg-canvas px-2 py-1 text-xs font-medium text-ink focus:border-accent focus:outline-none"
+            >
+              <option value="scoring">Bebras tier scoring (%)</option>
+              <option value="cdm" disabled={!hasCdm}>
+                CDM DINA mastery {hasCdm ? '(ready)' : '(run CDM first)'}
+              </option>
+            </select>
+          </div>
 
-      <div className="space-y-4 overflow-y-auto p-4">
-        <div className="space-y-1.5">
-          <label htmlFor="masterySourceSelect" className="block text-xs font-semibold text-ink">
-            Skill mastery source
-          </label>
-          <select
-            id="masterySourceSelect"
-            value={masterySource}
-            onChange={(e) => onChangeMasterySource(e.target.value as MasterySource)}
-            className="w-full rounded border border-hairline bg-canvas px-2.5 py-2 text-xs text-ink focus:border-accent focus:outline-none"
-          >
-            <option value="scoring">Bebras tier scoring (%)</option>
-            <option value="cdm" disabled={!hasCdm}>
-              CDM DINA mastery {hasCdm ? '(ready)' : '(run CDM first)'}
-            </option>
-          </select>
-          <p className="text-[11px] leading-snug text-ink-soft">
-            Applies to skill averages, schools, clusters, support list, and recommendations.
-          </p>
-        </div>
-
-        <div className="border-t border-hairline pt-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold text-ink">
-              Cohort filters{' '}
-              <span className="font-mono font-normal text-ink-soft tabular-nums">
-                {filteredCount}/{totalCount}
-              </span>
+          <div className="flex shrink-0 items-center gap-2.5 text-xs">
+            <span className="font-mono text-ink-soft tabular-nums">
+              {filteredCount}/{totalCount} students
             </span>
             {activeFilterCount > 0 && (
               <button
@@ -166,42 +188,33 @@ export function FilterSidebar({
                 Reset
               </button>
             )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded p-1 text-ink-soft hover:bg-panel-subtle hover:text-ink"
+              aria-label="Close filter bar"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
-
-          {filterDefs.length === 0 ? (
-            <p className="text-xs text-ink-soft">Load a raw dataset to populate searchable filters.</p>
-          ) : (
-            <div className="space-y-2">
-              {filterDefs.map((def) => (
-                <MultiFilterDropdown
-                  key={def.col}
-                  def={def}
-                  selected={filterState[def.col] ?? new Set()}
-                  onToggle={(v) => onToggleFilterValue(def.col, v)}
-                  onClear={() => onClearFilterCol(def.col)}
-                />
-              ))}
-            </div>
-          )}
         </div>
+
+        {filterDefs.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {filterDefs.map((def) => (
+              <TopFilterDropdown
+                key={def.col}
+                def={def}
+                selected={filterState[def.col] ?? new Set()}
+                onToggle={(v) => onToggleFilterValue(def.col, v)}
+                onClear={() => onClearFilterCol(def.col)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="text-xs text-ink-soft">Load a raw file to filter.</div>
+        )}
       </div>
     </div>
-  );
-
-  return (
-    <>
-      <aside
-        className="no-print hidden w-[264px] shrink-0 border-l border-hairline bg-panel lg:block"
-        aria-label="Filters and mastery source"
-      >
-        <div className="sticky top-0 h-screen">{panelBody}</div>
-      </aside>
-      <div className="no-print fixed inset-0 z-40 flex justify-end lg:hidden">
-        <div className="fixed inset-0 bg-ink/30" onClick={onClose} aria-hidden="true" />
-        <aside className="relative z-10 h-full w-[280px] max-w-[85vw] border-l border-hairline bg-panel shadow-xl">
-          {panelBody}
-        </aside>
-      </div>
-    </>
   );
 }

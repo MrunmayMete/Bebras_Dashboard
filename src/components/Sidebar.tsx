@@ -61,15 +61,14 @@ export function Sidebar({
   const ready = hasRaw && hasFramework;
 
   const content = (
-    <div className="flex h-full flex-col justify-between bg-panel">
-      <div>
+    <div className="flex h-full flex-col justify-between overflow-hidden bg-panel">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex items-center justify-between border-b border-hairline px-4 py-4">
           {!collapsed && (
             <div>
               <div className="font-serif text-lg font-semibold leading-tight tracking-tight text-ink">
                 Bebras Skills
               </div>
-              <div className="text-[11px] text-ink-soft">Computational Thinking Suite</div>
             </div>
           )}
           <button

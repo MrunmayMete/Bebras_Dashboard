@@ -159,7 +159,7 @@ export function BreakdownTab({
       <div className="rounded border border-hairline bg-panel p-10 text-center">
         <h1 className="font-serif text-2xl font-medium text-ink">No dataset loaded yet</h1>
         <p className="mx-auto mt-2 max-w-md text-sm text-ink-soft">
-          Upload a Bebras raw scores file and Q-matrix framework (or click Load sample data) to compare performance by category, language, gender, skill, and geography.
+          Upload raw scores and a Q-matrix on Data Upload to compare groups.
         </p>
         <button
           type="button"
@@ -218,16 +218,8 @@ export function BreakdownTab({
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Performance Breakdowns</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            Compare {students.length} students across Category (Brahmagupta & Bhaskara), Language, Gender, Skill, and Geography.
+            Select a dimension below to compare student performance across groups.
           </p>
-        </div>
-        <div className="text-xs text-ink-soft">
-          Source:{' '}
-          <span className="font-medium text-ink">
-            {masterySource === 'cdm' ? 'CDM DINA mastery' : 'Bebras tier scoring'}
-          </span>{' '}
-          · Benchmark <span className="font-mono">{thresholds.benchmark}%</span> · Mastery{' '}
-          <span className="font-mono">{thresholds.masteryThreshold}%</span>
         </div>
       </div>
 
@@ -345,8 +337,8 @@ export function BreakdownTab({
                   ? 'No Gender column detected'
                   : `No ${geoLevel} column detected`}
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-ink-soft">
-            {activeDimResult.note} You can map any column in your CSV/Excel file manually from the Processing Log.
+          <p className="mx-auto mt-2 max-w-md text-xs text-ink-soft">
+            Map this column manually in the Processing Log.
           </p>
           <button
             type="button"
@@ -418,7 +410,7 @@ export function BreakdownTab({
                 />
               ) : (
                 <p className="py-8 text-xs text-ink-soft">
-                  Selected slice column is not mapped in this dataset. Choose another slice or map it in Processing Log.
+                  Column not mapped — choose another slice or map it in Processing Log.
                 </p>
               )}
             </section>
@@ -495,7 +487,7 @@ export function BreakdownTab({
 
           {activeDimResult.groups.some((g) => g.count < 10) && (
             <p className="rounded border border-amber/35 bg-amber-soft/50 px-3.5 py-2 text-xs text-ink">
-              Note: Groups with fewer than 10 students ({activeDimResult.groups.filter((g) => g.count < 10).map((g) => `${g.name}: n=${g.count}`).join(', ')}) should be interpreted cautiously.
+              Small groups (n &lt; 10): {activeDimResult.groups.filter((g) => g.count < 10).map((g) => `${g.name} (${g.count})`).join(', ')}.
             </p>
           )}
 

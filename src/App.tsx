@@ -88,15 +88,16 @@ export default function App() {
 
   const [insights, setInsights] = useState<Record<string, GeneratedInsight>>({});
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    overview: true,
-    overall: true,
-    skills: true,
-    mastery: true,
+    overview: false,
+    overall: false,
+    skills: false,
     tier: false,
+    mastery: false,
     patterns: false,
     clusters: false,
     support: false,
     schools: false,
+    dimensions: false,
   });
 
   const [tourOpen, setTourOpen] = useState(false);
@@ -315,7 +316,7 @@ export default function App() {
   }, [rawFiles, pipeline.framework, thresholds.benchmark]);
 
   // Actions
-  const handleFilesSelected = async (fileList: FileList) => {
+  const handleFilesSelected = async (fileList: FileList, targetRole?: 'raw' | 'framework') => {
     setUploadError(null);
     const addedRawIds: number[] = [];
     const addedFwIds: number[] = [];
@@ -326,19 +327,19 @@ export default function App() {
     try {
       for (const file of Array.from(fileList)) {
         const parsed = await parseUploadedFile(file);
-        if (parsed.kind === 'xlsx') {
+        if (parsed.kind === 'xlsx' && parsed.sheets.length > 1) {
           parsed.sheets.forEach((s) => {
             newXlsx.push({
               id: allocId(),
               label: s.label,
               rows: s.rows,
-              suggestedRole: detectRoleFromName(s.label),
+              suggestedRole: targetRole ?? detectRoleFromName(s.label),
             });
           });
         } else {
           const sheet = parsed.sheets[0];
           if (!sheet || sheet.rows.length < 2) continue;
-          const role = detectRoleFromName(sheet.label);
+          const role = targetRole ?? detectRoleFromName(sheet.label);
           if (role) {
             const id = allocId();
             newLibrary.push({ id, label: sheet.label, rows: sheet.rows, role });
@@ -472,7 +473,7 @@ export default function App() {
   const hasFramework = activeFrameworkEntry !== null || resolvedQ !== null;
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-canvas text-ink">
+    <div className="min-h-screen overflow-x-clip bg-canvas text-ink">
       <div className="no-print flex min-h-screen">
         <Sidebar
           activeTab={activeTab}
@@ -494,44 +495,74 @@ export default function App() {
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Compact top utility bar */}
-          <header className="sticky top-0 z-20 flex items-center justify-between border-b border-hairline bg-panel/95 px-4 py-2.5 backdrop-blur-sm lg:px-6">
-            <div className="flex items-center gap-3 min-w-0">
+          {/* Sticky top bar + horizontal filter bar */}
+          <div className="no-print sticky top-0 z-20">
+            <header className="flex items-center justify-between border-b border-hairline bg-panel/95 px-4 py-2.5 backdrop-blur-sm lg:px-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="rounded p-1.5 text-ink-soft hover:bg-panel-subtle lg:hidden"
+                  aria-label="Open navigation menu"
+                >
+                  <Menu className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <div className="truncate text-xs text-ink-soft">
+                  {activeRawEntry ? (
+                    <>
+                      <span className="font-semibold text-ink">{activeRawEntry.label}</span>
+                      {pipeline.framework && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span>
+                            {resolvedQ ? `Resolved Q-matrix` : activeFrameworkEntry?.label}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <span className="font-medium text-ink">Bebras Skills Dashboard</span>
+                  )}
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="rounded p-1.5 text-ink-soft hover:bg-panel-subtle lg:hidden"
-                aria-label="Open navigation menu"
+                onClick={() => setFilterOpen((o) => !o)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent"
               >
-                <Menu className="h-4 w-4" aria-hidden="true" />
+                <Filter className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                <span className="hidden sm:inline">{filterOpen ? 'Hide filters' : 'Filters'}</span>
               </button>
-              <div className="truncate text-xs text-ink-soft">
-                {activeRawEntry ? (
-                  <>
-                    <span className="font-semibold text-ink">{activeRawEntry.label}</span>
-                    {pipeline.framework && (
-                      <>
-                        <span aria-hidden="true"> · </span>
-                        <span>
-                          {resolvedQ ? `Resolved Q-matrix` : activeFrameworkEntry?.label}
-                        </span>
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <span className="font-medium text-ink">Bebras Skills Dashboard</span>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFilterOpen((o) => !o)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent"
-            >
-              <Filter className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-              <span className="hidden sm:inline">{filterOpen ? 'Hide filters' : 'Filters'}</span>
-            </button>
-          </header>
+            </header>
+
+            <FilterSidebar
+              open={filterOpen}
+              onClose={() => setFilterOpen(false)}
+              masterySource={masterySource}
+              onChangeMasterySource={setMasterySource}
+              hasCdm={cdmResult !== null}
+              filterDefs={filterDefs}
+              filterState={filterState}
+              onToggleFilterValue={(col, val) => {
+                setFilterState((prev) => {
+                  const cur = new Set(prev[col] ?? []);
+                  if (cur.has(val)) cur.delete(val);
+                  else cur.add(val);
+                  return { ...prev, [col]: cur };
+                });
+              }}
+              onClearFilterCol={(col) => {
+                setFilterState((prev) => {
+                  const next = { ...prev };
+                  delete next[col];
+                  return next;
+                });
+              }}
+              onResetFilters={() => setFilterState({})}
+              filteredCount={filteredStudents.length}
+              totalCount={pipeline.studentsDeduped.length}
+            />
+          </div>
 
           <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 lg:px-8">
             {activeTab === 'upload' && (
@@ -697,34 +728,6 @@ export default function App() {
             {activeTab === 'about' && <AboutTab />}
           </main>
         </div>
-
-        <FilterSidebar
-          open={filterOpen}
-          onClose={() => setFilterOpen(false)}
-          masterySource={masterySource}
-          onChangeMasterySource={setMasterySource}
-          hasCdm={cdmResult !== null}
-          filterDefs={filterDefs}
-          filterState={filterState}
-          onToggleFilterValue={(col, val) => {
-            setFilterState((prev) => {
-              const cur = new Set(prev[col] ?? []);
-              if (cur.has(val)) cur.delete(val);
-              else cur.add(val);
-              return { ...prev, [col]: cur };
-            });
-          }}
-          onClearFilterCol={(col) => {
-            setFilterState((prev) => {
-              const next = { ...prev };
-              delete next[col];
-              return next;
-            });
-          }}
-          onResetFilters={() => setFilterState({})}
-          filteredCount={filteredStudents.length}
-          totalCount={pipeline.studentsDeduped.length}
-        />
       </div>
 
       <GuidedTour

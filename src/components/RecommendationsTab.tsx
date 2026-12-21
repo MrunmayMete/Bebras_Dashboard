@@ -60,7 +60,7 @@ export function RecommendationsTab({
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Recommendations</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            {recommendations.length} data-driven findings computed directly from your filtered cohort, CDM model, Q-matrix checks, and t-tests.
+            Filter findings below, select items, and print your action summary.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -149,7 +149,7 @@ export function RecommendationsTab({
 
       {visible.length === 0 ? (
         <div className="rounded border border-hairline bg-panel p-8 text-center text-sm text-ink-soft">
-          Load a raw dataset and Q-matrix framework to generate actionable recommendations.
+          Upload raw scores and a Q-matrix on Data Upload to generate recommendations.
         </div>
       ) : (
         <div className="space-y-3">
@@ -183,7 +183,14 @@ export function RecommendationsTab({
                       </div>
                       <h3 className="mt-1 font-serif text-lg font-medium text-ink">{rec.title}</h3>
                       <p className="mt-1 text-sm text-ink">{rec.summary}</p>
-                      <p className="mt-1 text-xs leading-relaxed text-ink-soft">{rec.detail}</p>
+                      {rec.detail && (
+                        <details className="mt-1.5 text-xs text-ink-soft">
+                          <summary className="cursor-pointer font-medium text-accent hover:underline">
+                            Show details
+                          </summary>
+                          <p className="mt-1 leading-relaxed">{rec.detail}</p>
+                        </details>
+                      )}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

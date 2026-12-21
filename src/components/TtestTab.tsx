@@ -177,13 +177,13 @@ export function TtestTab({
       <div className="border-b border-hairline pb-4">
         <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">T-test comparison</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Compare any two raw score datasets with Student’s and Welch’s independent t-tests, F-test variance checks, Cohen’s d, and 95% confidence intervals.
+          Pick two raw datasets and measures, then run an independent t-test.
         </p>
       </div>
 
       {rawFiles.length < 2 ? (
         <div className="rounded border border-hairline bg-panel p-8 text-center text-sm text-ink-soft">
-          Upload at least two raw score datasets on the Data Upload tab (or click “Load sample data”) to run a group comparison.
+          Upload at least two raw datasets on Data Upload to run a comparison.
         </div>
       ) : (
         <section className="rounded border border-hairline bg-panel p-5">

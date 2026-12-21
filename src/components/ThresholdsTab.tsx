@@ -19,7 +19,7 @@ export function ThresholdsTab({ thresholds, onUpdate, onReset }: ThresholdsTabPr
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Thresholds</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            All analytical cutoffs in one place. Every setting stays synced with the Dashboard, CDM Analysis, and Recommendations tabs.
+            Adjust the cutoffs below to update every chart and report.
           </p>
         </div>
         <button
@@ -39,7 +39,7 @@ export function ThresholdsTab({ thresholds, onUpdate, onReset }: ThresholdsTabPr
             <span className="font-mono text-sm font-semibold text-accent">{thresholds.benchmark}%</span>
           </div>
           <p className="mt-1 text-xs text-ink-soft">
-            Flags students needing support and colors school bars below this skill percentage. Separate from mastery threshold.
+            Flags students needing support below this score.
           </p>
           <input
             type="range"
@@ -63,7 +63,7 @@ export function ThresholdsTab({ thresholds, onUpdate, onReset }: ThresholdsTabPr
             <span className="font-mono text-sm font-semibold text-accent">{thresholds.masteryThreshold}%</span>
           </div>
           <p className="mt-1 text-xs text-ink-soft">
-            Cutoff used by the Mastery Overview bullet chart, skill breadth counts, Hamming clustering, and CDM M/N export labels.
+            Cutoff for counting a skill as mastered.
           </p>
           <input
             type="range"
@@ -84,7 +84,7 @@ export function ThresholdsTab({ thresholds, onUpdate, onReset }: ThresholdsTabPr
         <section className="rounded border border-hairline bg-panel p-5">
           <h2 className="font-serif text-lg font-medium text-ink">3. School similarity clustering</h2>
           <p className="mt-1 text-xs text-ink-soft">
-            Distance metric and cutoff used to group schools with similar 8-skill profiles in Auto mode.
+            Metric and cutoffs for grouping similar schools.
           </p>
           <div className="mt-3 space-y-3 text-xs">
             <label className="block space-y-1">
@@ -145,7 +145,7 @@ export function ThresholdsTab({ thresholds, onUpdate, onReset }: ThresholdsTabPr
             </span>
           </div>
           <p className="mt-1 text-xs text-ink-soft">
-            Minimum Pearson |r| required to draw an edge between two skills in the Learning Patterns network graph.
+            Minimum |r| to link skills in the network graph.
           </p>
           <input
             type="range"
@@ -170,7 +170,7 @@ export function ThresholdsTab({ thresholds, onUpdate, onReset }: ThresholdsTabPr
             <span className="font-mono text-sm font-semibold text-accent">{thresholds.outperformMargin} pts</span>
           </div>
           <p className="mt-1 text-xs text-ink-soft">
-            Points above the cohort average needed for a middle-third school to be flagged as a bright-spot case study.
+            Margin above average to flag bright-spot schools.
           </p>
           <input
             type="range"
@@ -186,7 +186,7 @@ export function ThresholdsTab({ thresholds, onUpdate, onReset }: ThresholdsTabPr
         <section className="rounded border border-hairline bg-panel p-5">
           <h2 className="font-serif text-lg font-medium text-ink">6. CDM binarization rule</h2>
           <p className="mt-1 text-xs text-ink-soft">
-            Controls how raw Bebras item scores (+6/+9/+12, 0, -2/-4) convert into binary 0/1 responses for the DINA model.
+            How raw item scores convert to 0/1 for DINA.
           </p>
           <select
             value={thresholds.cdmBinarizeRule}

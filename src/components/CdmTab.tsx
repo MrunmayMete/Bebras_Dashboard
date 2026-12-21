@@ -219,7 +219,9 @@ export function CdmTab({
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">CDM Analysis</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            Compare multiple Q-matrix frameworks for disagreements and fit a DINA cognitive diagnostic model using EM estimation.
+            {subView === 'dina'
+              ? 'Choose your settings and run DINA to estimate student skill mastery.'
+              : 'Review Q-matrix disagreements and apply a resolved mapping.'}
           </p>
         </div>
         <div className="inline-flex rounded border border-hairline bg-panel text-xs">
@@ -302,7 +304,7 @@ export function CdmTab({
           {isStale && (
             <div className="flex items-center gap-2 rounded border border-amber/40 bg-amber-soft p-3 text-xs text-ink">
               <AlertCircle className="h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
-              Cohort filters or binarization rules changed since this CDM run. Click “Run DINA analysis” to refresh estimates.
+              Filters or rules changed — click “Run DINA analysis” to refresh.
             </div>
           )}
 
@@ -394,7 +396,7 @@ export function CdmTab({
         <div className="space-y-6">
           {frameworkCandidates.length < 2 || !agreementGrid ? (
             <div className="rounded border border-hairline bg-panel p-8 text-center text-sm text-ink-soft">
-              Upload at least two Q-matrix framework files on the Data Upload tab (or click “Load sample data”) to inspect agreement and resolve disagreements.
+              Upload at least two Q-matrix frameworks on Data Upload to compare them.
             </div>
           ) : (
             <>

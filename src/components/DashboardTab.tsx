@@ -91,6 +91,9 @@ function SectionCard({
   number,
   title,
   headline,
+  metric,
+  metricLabel,
+  metricTone = 'default',
   band,
   open,
   onToggle,
@@ -100,6 +103,9 @@ function SectionCard({
   number: string;
   title: string;
   headline: string;
+  metric?: string;
+  metricLabel?: string;
+  metricTone?: 'default' | 'accent' | 'rust';
   band: 'descriptive' | 'diagnostic' | 'prescriptive';
   open: boolean;
   onToggle: (next: boolean) => void;
@@ -112,29 +118,60 @@ function SectionCard({
         ? 'text-slate-blue'
         : 'text-rust';
 
+  const metricColor =
+    metricTone === 'accent'
+      ? 'text-accent'
+      : metricTone === 'rust'
+        ? 'text-rust'
+        : 'text-ink';
+
   return (
     <details
       id={`section-${sectionKey}`}
-      className="section-accordion scroll-mt-16 rounded border border-hairline bg-panel"
+      className={`section-accordion scroll-mt-36 rounded border border-hairline bg-panel transition-colors hover:border-accent/50 ${
+        open ? 'md:col-span-2' : 'flex flex-col'
+      }`}
       open={open}
       onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}
     >
-      <summary className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-panel-subtle/40">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-wider">
-            <span className="font-mono text-ink-soft">{number}</span>
-            <span aria-hidden="true" className="text-hairline">
-              ·
-            </span>
-            <span className={bandLabel}>{band}</span>
+      <summary
+        className={`flex cursor-pointer list-none justify-between gap-3 px-5 py-5 hover:bg-panel-subtle/40 ${
+          open ? 'items-center' : 'min-h-[196px] flex-col'
+        }`}
+      >
+        <div className={open ? 'min-w-0 flex-1' : 'flex h-full w-full flex-col justify-between gap-4'}>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-wider">
+                <span className="font-mono text-ink-soft">{number}</span>
+                <span aria-hidden="true" className="text-hairline">
+                  ·
+                </span>
+                <span className={bandLabel}>{band}</span>
+              </div>
+              <h2 className="mt-1 font-serif text-xl font-medium tracking-tight text-ink">{title}</h2>
+            </div>
+            {!open && (
+              <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft" aria-hidden="true" />
+            )}
           </div>
-          <h2 className="mt-0.5 font-serif text-xl font-medium tracking-tight text-ink">{title}</h2>
-          <p className="mt-0.5 text-xs text-ink-soft">{headline}</p>
+
+          {!open && metric && (
+            <div className="flex items-baseline gap-2">
+              <span className={`font-mono text-3xl font-semibold tabular-nums ${metricColor}`}>{metric}</span>
+              {metricLabel && <span className="text-xs text-ink-soft">{metricLabel}</span>}
+            </div>
+          )}
+
+          <p className="text-xs text-ink-soft">{headline}</p>
         </div>
-        <ChevronDown
-          className={`h-4 w-4 shrink-0 text-ink-soft transition-transform ${open ? 'rotate-180' : ''}`}
-          aria-hidden="true"
-        />
+
+        {open && (
+          <ChevronDown
+            className="h-4 w-4 shrink-0 rotate-180 text-ink-soft transition-transform"
+            aria-hidden="true"
+          />
+        )}
       </summary>
       <div className="border-t border-hairline p-5">{children}</div>
     </details>
@@ -309,7 +346,7 @@ export function DashboardTab({
       <div className="rounded border border-hairline bg-panel p-10 text-center">
         <h1 className="font-serif text-2xl font-medium text-ink">No dataset ready yet</h1>
         <p className="mx-auto mt-2 max-w-md text-sm text-ink-soft">
-          Upload a Bebras raw scores file and a Q-matrix framework (or load the built-in sample dataset) to explore all nine analytical sections.
+          Upload raw scores and a Q-matrix on Data Upload to view the dashboard.
         </p>
         <button
           type="button"
@@ -462,10 +499,7 @@ export function DashboardTab({
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Dashboard</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            {students.length} students · {stats.schools.length} schools · {identifiedQuestions.length} matched questions · Source:{' '}
-            <span className="font-medium text-ink">
-              {masterySource === 'cdm' ? 'CDM DINA mastery' : 'Bebras tier scoring'}
-            </span>
+            Open any section below to explore scores, skills, clusters, and schools.
           </p>
         </div>
         <div className="grid grid-cols-3 gap-4 text-right">
@@ -484,14 +518,18 @@ export function DashboardTab({
         </div>
       </div>
 
+      {/* 2x2 vertically scrollable tiles */}
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
       {/* 00 Data overview */}
       <SectionCard
         sectionKey="overview"
         number="00"
         title="Data overview"
-        headline={`${students.length} students across ${stats.schools.length} schools and ${stats.locSlices.length} regions`}
+        metric={String(students.length)}
+        metricLabel={`students · ${stats.schools.length} schools`}
+        headline={`${stats.locSlices.length} regions · ${identifiedQuestions.length} matched questions`}
         band="descriptive"
-        open={openSections.overview ?? true}
+        open={openSections.overview ?? false}
         onToggle={(next) => onToggleSection('overview', next)}
       >
         <div className="grid gap-6 lg:grid-cols-2">
@@ -533,9 +571,12 @@ export function DashboardTab({
         sectionKey="overall"
         number="01"
         title="Overall performance"
-        headline={`Normalized bonus-free total averages ${totalMeanPct.toFixed(1)}% (median ${totalMedPct.toFixed(1)}%, SD ${totalSdPct.toFixed(1)})`}
+        metric={`${totalMeanPct.toFixed(1)}%`}
+        metricLabel={`median ${totalMedPct.toFixed(1)}%`}
+        metricTone="accent"
+        headline={`Bonus-free normalized total (SD ${totalSdPct.toFixed(1)})`}
         band="descriptive"
-        open={openSections.overall ?? true}
+        open={openSections.overall ?? false}
         onToggle={(next) => onToggleSection('overall', next)}
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -583,9 +624,12 @@ export function DashboardTab({
         sectionKey="skills"
         number="02"
         title="Skill strengths & weaknesses"
-        headline={`Strongest: ${strongest.name} (${strongest.mean.toFixed(1)}%) · Weakest: ${weakest.name} (${weakest.mean.toFixed(1)}%)`}
+        metric={`${strongest.mean.toFixed(1)}%`}
+        metricLabel={strongest.name}
+        metricTone="accent"
+        headline={`Weakest: ${weakest.name} (${weakest.mean.toFixed(1)}%)`}
         band="descriptive"
-        open={openSections.skills ?? true}
+        open={openSections.skills ?? false}
         onToggle={(next) => onToggleSection('skills', next)}
       >
         <div className="grid gap-6 xl:grid-cols-[minmax(280px,0.95fr)_minmax(420px,1.25fr)]">
@@ -627,7 +671,9 @@ export function DashboardTab({
         sectionKey="tier"
         number="03"
         title="Performance by tier"
-        headline="Easy, Medium, and Hard tier breakdowns, 10-band ability slope, and decile distributions"
+        metric="3 tiers"
+        metricLabel="Easy · Medium · Hard"
+        headline="Easy, Medium, and Hard difficulty performance"
         band="descriptive"
         open={openSections.tier ?? false}
         onToggle={(next) => onToggleSection('tier', next)}
@@ -776,9 +822,11 @@ export function DashboardTab({
         sectionKey="mastery"
         number="08"
         title="Mastery Overview"
-        headline={`Threshold set at ${thresholds.masteryThreshold}% — black marker indicates mastery cutoff`}
+        metric={`${thresholds.masteryThreshold}%`}
+        metricLabel="cutoff"
+        headline={`Students at or above ${thresholds.masteryThreshold}% mastery`}
         band="descriptive"
-        open={openSections.mastery ?? true}
+        open={openSections.mastery ?? false}
         onToggle={(next) => onToggleSection('mastery', next)}
       >
         <div className="mb-4 flex flex-wrap items-center gap-3 text-xs">
@@ -818,7 +866,9 @@ export function DashboardTab({
         sectionKey="patterns"
         number="05"
         title="Learning patterns"
-        headline={`Skill correlations, network graph (|r| ≥ ${thresholds.skillClusterThreshold.toFixed(2)}), breadth payoff, and bright-spot schools`}
+        metric={`≥ ${thresholds.skillClusterThreshold.toFixed(2)}`}
+        metricLabel="corr. cutoff"
+        headline={`Skill correlations (|r| ≥ ${thresholds.skillClusterThreshold.toFixed(2)}) and bright-spot schools`}
         band="diagnostic"
         open={openSections.patterns ?? false}
         onToggle={(next) => onToggleSection('patterns', next)}
@@ -923,7 +973,9 @@ export function DashboardTab({
         sectionKey="clusters"
         number="07"
         title="Cluster analysis"
-        headline={`${activeClusters.length} school cluster${activeClusters.length === 1 ? '' : 's'} using ${thresholds.schoolClusterMetric} distance (${thresholds.schoolClusterMode} mode)`}
+        metric={String(activeClusters.length)}
+        metricLabel={`cluster${activeClusters.length === 1 ? '' : 's'}`}
+        headline={`${thresholds.schoolClusterMetric} distance (${thresholds.schoolClusterMode} mode)`}
         band="diagnostic"
         open={openSections.clusters ?? false}
         onToggle={(next) => onToggleSection('clusters', next)}
@@ -1034,7 +1086,10 @@ export function DashboardTab({
         sectionKey="support"
         number="04"
         title="Students needing support"
-        headline={`${stats.supportRoster.length} of ${students.length} students score below ${thresholds.benchmark}% benchmark or trail in ≥ 2 skills`}
+        metric={String(stats.supportRoster.length)}
+        metricLabel={`of ${students.length} students`}
+        metricTone="rust"
+        headline={`Students below ${thresholds.benchmark}% benchmark`}
         band="prescriptive"
         open={openSections.support ?? false}
         onToggle={(next) => onToggleSection('support', next)}
@@ -1088,7 +1143,9 @@ export function DashboardTab({
         sectionKey="schools"
         number="06"
         title="School-level performance"
-        headline={`Ranked across ${stats.schools.length} schools from ${stats.schools[stats.schools.length - 1]?.name ?? '—'} to ${stats.schools[0]?.name ?? '—'}`}
+        metric={String(stats.schools.length)}
+        metricLabel="schools"
+        headline={`Top: ${stats.schools[0]?.name ?? '—'}`}
         band="prescriptive"
         open={openSections.schools ?? false}
         onToggle={(next) => onToggleSection('schools', next)}
@@ -1145,10 +1202,12 @@ export function DashboardTab({
       <SectionCard
         sectionKey="dimensions"
         number="09"
-        title="Performance by Category, Language, Gender, Skill & Geography"
-        headline="Jump straight into subgroup comparisons across all five dimensions"
+        title="Subgroup breakdowns"
+        metric="5 views"
+        metricLabel="Category · Lang · Gender · Skill · Geo"
+        headline="Open subgroup views across all five dimensions"
         band="diagnostic"
-        open={openSections.dimensions ?? true}
+        open={openSections.dimensions ?? false}
         onToggle={(next) => onToggleSection('dimensions', next)}
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -1210,6 +1269,7 @@ export function DashboardTab({
           })}
         </div>
       </SectionCard>
+      </div>
     </div>
   );
 }
