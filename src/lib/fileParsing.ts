@@ -1,5 +1,4 @@
 import Papa from 'papaparse';
-import * as XLSX from 'xlsx';
 
 export interface ParsedSheetResult {
   label: string;
@@ -15,6 +14,7 @@ function cleanGrid(raw: unknown[][]): string[][] {
 export async function parseUploadedFile(file: File): Promise<{ kind: 'csv' | 'xlsx'; sheets: ParsedSheetResult[] }> {
   const lower = file.name.toLowerCase();
   if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+    const XLSX = await import('xlsx');
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: 'array' });
     const sheets: ParsedSheetResult[] = wb.SheetNames.map((sheetName) => {
