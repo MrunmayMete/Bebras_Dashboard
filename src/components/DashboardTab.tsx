@@ -68,6 +68,8 @@ interface DashboardTabProps {
   onToggleSection: (key: string, open: boolean) => void;
   onGoToUpload: () => void;
   onOpenBreakdown: (dim: BreakdownDimension) => void;
+  titleOverride?: string;
+  subtitleOverride?: string;
 }
 
 function heatBg(val: number | null, min = 0, max = 100): React.CSSProperties | undefined {
@@ -194,6 +196,8 @@ export function DashboardTab({
   onToggleSection,
   onGoToUpload,
   onOpenBreakdown,
+  titleOverride,
+  subtitleOverride,
 }: DashboardTabProps) {
   const [slopeAgg, setSlopeAgg] = useState<'mean' | 'median'>('mean');
   const [selectedBand, setSelectedBand] = useState<number | null>(null);
@@ -497,9 +501,11 @@ export function DashboardTab({
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-hairline pb-4">
         <div>
-          <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Dashboard</h1>
+          <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">
+            {titleOverride ?? 'Cohort Overview'}
+          </h1>
           <p className="mt-1 text-sm text-ink-soft">
-            Open any section below to explore scores, skills, clusters, and schools.
+            {subtitleOverride ?? 'Review overall performance, skills, difficulty tiers, and support needs.'}
           </p>
         </div>
         <div className="grid grid-cols-3 gap-4 text-right">

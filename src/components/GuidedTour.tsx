@@ -1,36 +1,36 @@
 import { X } from 'lucide-react';
-import type { TabId } from '../lib/types';
+import type { WorkspaceTabId } from '../lib/types';
 
 interface TourStep {
   title: string;
   body: string;
-  tab: TabId;
+  tab: WorkspaceTabId;
 }
 
 const STEPS: TourStep[] = [
   {
-    title: '1. Upload datasets or try sample data',
-    body: 'Drop raw Bebras CSV/Excel exports and Q-matrix framework files in Data Upload. You can also click "Load sample data" to explore every chart immediately.',
+    title: '1. Upload datasets or load sample data',
+    body: 'Drop raw Bebras CSV/Excel exports and Q-matrix framework files in Data Upload, or click "Load sample data" to explore right away.',
     tab: 'upload',
   },
   {
-    title: '2. Explore descriptive, diagnostic & prescriptive sections',
-    body: 'Sections 00–08 organize performance from high-level overviews to school heatmaps, dendrogram clustering, and students needing support.',
-    tab: 'dashboard',
+    title: '2. Explore Learner Mastery',
+    body: 'Use the Learner Mastery group to move from Cohort Overview to Per-Student, Per-School, Per-Category, and Demographic views.',
+    tab: 'cohort',
   },
   {
-    title: '3. Audit parsing & override columns',
-    body: 'Open Processing Log to inspect deduplicated usernames, placeholder handling, and override any automatic column or question match.',
-    tab: 'log',
+    title: '3. Audit Test Quality & Item Diagnostics',
+    body: 'Use Test Quality to inspect Test Blueprint coverage, Skill Correlations, and independent Item Quality metrics.',
+    tab: 'items',
   },
   {
-    title: '4. Compare Q-matrices & run DINA CDM',
-    body: 'Use CDM Analysis to resolve Q-matrix disagreements and estimate probabilistic skill mastery. Once fit, switch the whole dashboard to CDM mastery from the right filter panel.',
+    title: '4. Fit CDM & resolve Q-matrices',
+    body: 'Open CDM Model Studio to fit the DINA model and resolve Q-matrix disagreements. Its posterior estimates feed Learner Mastery views.',
     tab: 'cdm',
   },
   {
-    title: '5. Compare groups & review recommendations',
-    body: 'Run multi-tab independent t-tests between raw datasets, then check Recommendations for prioritized, evidence-backed actions you can print to PDF.',
+    title: '5. Compare groups & review actions',
+    body: 'Run independent t-tests in Group Comparisons, then review prioritized actions in Recommendations.',
     tab: 'recommendations',
   },
 ];
@@ -40,7 +40,7 @@ interface GuidedTourProps {
   stepIdx: number;
   onStepChange: (idx: number) => void;
   onClose: () => void;
-  onNavigateTab: (tab: TabId) => void;
+  onNavigateTab: (tab: WorkspaceTabId) => void;
 }
 
 export function GuidedTour({ open, stepIdx, onStepChange, onClose, onNavigateTab }: GuidedTourProps) {

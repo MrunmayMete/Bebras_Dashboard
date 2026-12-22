@@ -107,16 +107,25 @@ export const ROLE_DEFS: RoleDefinition[] = [
   { key: 'total', label: 'Total score', substr: 'total' },
 ];
 
-export type TabId =
+export type WorkspaceTabId =
   | 'upload'
-  | 'dashboard'
-  | 'breakdown'
-  | 'log'
+  | 'config'
+  | 'cohort'
+  | 'students'
+  | 'schools'
+  | 'categories'
+  | 'demographics'
+  | 'blueprint'
+  | 'correlations'
+  | 'items'
   | 'cdm'
   | 'ttest'
   | 'recommendations'
   | 'thresholds'
+  | 'log'
   | 'about';
+
+export type TabId = WorkspaceTabId | 'dashboard' | 'breakdown';
 
 export type LogLevel = 'info' | 'ok' | 'warn' | 'err';
 export type LogPhase = 'raw' | 'framework' | 'match' | 'cdm';

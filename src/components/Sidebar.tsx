@@ -1,25 +1,33 @@
 import {
   Activity,
-  BarChart3,
   BookOpen,
+  Building2,
   Compass,
   Download,
   FileText,
   FlaskConical,
+  Gauge,
   GitCompareArrows,
+  Globe2,
+  Grid3x3,
   Layers,
+  LayoutGrid,
   Lightbulb,
   Menu,
+  Network,
   Printer,
+  Scale,
   SlidersHorizontal,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
-import type { TabId } from '../lib/types';
+import { NAV_GROUPS, type NavItemConfig } from '../lib/navigation';
+import type { WorkspaceTabId } from '../lib/types';
 
 interface SidebarProps {
-  activeTab: TabId;
-  onSelectTab: (tab: TabId) => void;
+  activeTab: WorkspaceTabId;
+  onSelectTab: (tab: WorkspaceTabId) => void;
   hasRaw: boolean;
   hasFramework: boolean;
   hasCdm: boolean;
@@ -32,17 +40,24 @@ interface SidebarProps {
   onToggleCollapse: () => void;
 }
 
-const NAV_ITEMS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'upload', label: 'Data Upload', icon: Upload },
-  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
-  { id: 'breakdown', label: 'Breakdowns', icon: Layers },
-  { id: 'log', label: 'Processing Log', icon: FileText },
-  { id: 'cdm', label: 'CDM Analysis', icon: Activity },
-  { id: 'ttest', label: 'T-test', icon: GitCompareArrows },
-  { id: 'recommendations', label: 'Recommendations', icon: Lightbulb },
-  { id: 'thresholds', label: 'Thresholds', icon: SlidersHorizontal },
-  { id: 'about', label: 'About Dashboard', icon: BookOpen },
-];
+const ICONS: Record<NavItemConfig['iconKey'], React.ComponentType<{ className?: string }>> = {
+  upload: Upload,
+  sliders: SlidersHorizontal,
+  layout: LayoutGrid,
+  users: Users,
+  building: Building2,
+  layers: Layers,
+  globe: Globe2,
+  grid: Grid3x3,
+  network: Network,
+  scale: Scale,
+  activity: Activity,
+  compare: GitCompareArrows,
+  lightbulb: Lightbulb,
+  gauge: Gauge,
+  file: FileText,
+  book: BookOpen,
+};
 
 export function Sidebar({
   activeTab,
@@ -63,12 +78,10 @@ export function Sidebar({
   const content = (
     <div className="flex h-full flex-col justify-between overflow-hidden bg-panel">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-hairline px-4 py-4">
+        <div className="flex items-center justify-between border-b border-hairline px-4 py-3.5">
           {!collapsed && (
-            <div>
-              <div className="font-serif text-lg font-semibold leading-tight tracking-tight text-ink">
-                Bebras Skills
-              </div>
+            <div className="font-serif text-lg font-semibold leading-tight tracking-tight text-ink">
+              Bebras Skills
             </div>
           )}
           <button
@@ -90,48 +103,72 @@ export function Sidebar({
           </button>
         </div>
 
-        <nav className="space-y-0.5 p-2" aria-label="Primary sections">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
+        <nav className="space-y-2 p-2" aria-label="Primary sections">
+          {NAV_GROUPS.map((group, groupIdx) => {
+            const headingId = `nav-group-${group.id}`;
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSelectTab(item.id);
-                  onToggleMobile(false);
-                }}
-                aria-current={active ? 'page' : undefined}
-                title={collapsed ? item.label : undefined}
-                className={`flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-[13px] font-medium transition-colors ${
-                  active
-                    ? 'bg-accent-soft text-accent'
-                    : 'text-ink-soft hover:bg-panel-subtle hover:text-ink'
-                }`}
+              <div
+                key={group.id}
+                role="group"
+                aria-labelledby={!collapsed ? headingId : undefined}
+                aria-label={collapsed ? group.label : undefined}
+                className={groupIdx > 0 && collapsed ? 'border-t border-hairline pt-2' : undefined}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </button>
+                {!collapsed && (
+                  <div
+                    id={headingId}
+                    className="px-3 pb-0.5 pt-0.5 text-[10px] font-semibold uppercase tracking-widest text-ink-soft/80"
+                  >
+                    {group.label}
+                  </div>
+                )}
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const Icon = ICONS[item.iconKey];
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectTab(item.id);
+                          onToggleMobile(false);
+                        }}
+                        aria-current={active ? 'page' : undefined}
+                        title={collapsed ? `${group.label} · ${item.label}` : undefined}
+                        aria-label={collapsed ? item.label : undefined}
+                        className={`flex w-full items-center gap-2.5 rounded px-3 py-1 text-left text-[13px] font-medium transition-colors ${
+                          active
+                            ? 'bg-accent-soft text-accent'
+                            : 'text-ink-soft hover:bg-panel-subtle hover:text-ink'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {!collapsed && <span className="truncate">{item.label}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </nav>
 
         {!collapsed && (
-          <div className="mx-3 mt-4 rounded border border-hairline bg-canvas p-3 text-xs">
+          <div className="mx-3 mb-2 mt-1 rounded border border-hairline bg-canvas px-3 py-2 text-xs">
             <div className="mb-2 flex items-center gap-1.5 font-semibold text-ink">
               <FlaskConical className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               Setup checklist
             </div>
             <ul className="space-y-1 text-ink-soft">
               <li className="flex items-center justify-between">
-                <span>Raw scores CSV</span>
+                <span>Raw scores</span>
                 <span className={hasRaw ? 'font-medium text-accent' : 'text-ink-soft/70'}>
                   {hasRaw ? 'Loaded' : 'Needed'}
                 </span>
               </li>
               <li className="flex items-center justify-between">
-                <span>Q-matrix framework</span>
+                <span>Q-matrix</span>
                 <span className={hasFramework ? 'font-medium text-accent' : 'text-ink-soft/70'}>
                   {hasFramework ? 'Loaded' : 'Needed'}
                 </span>
@@ -188,7 +225,7 @@ export function Sidebar({
     <>
       <aside
         className={`no-print hidden shrink-0 border-r border-hairline lg:block ${
-          collapsed ? 'w-[64px]' : 'w-[228px]'
+          collapsed ? 'w-[64px]' : 'w-[258px]'
         } transition-all duration-150`}
       >
         <div className="sticky top-0 h-screen">{content}</div>
@@ -197,7 +234,7 @@ export function Sidebar({
       {mobileOpen && (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-ink/30" onClick={() => onToggleMobile(false)} aria-hidden="true" />
-          <aside className="relative z-10 h-full w-[250px] border-r border-hairline">{content}</aside>
+          <aside className="relative z-10 h-full w-[268px] border-r border-hairline">{content}</aside>
         </div>
       )}
     </>

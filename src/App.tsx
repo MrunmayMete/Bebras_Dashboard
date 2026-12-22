@@ -18,6 +18,7 @@ import {
   type TabId,
   type ThresholdSettings,
   type TtestRun,
+  type WorkspaceTabId,
 } from './lib/types';
 import {
   computeAllExtremes,
@@ -35,7 +36,8 @@ import {
   studentTierSkillPercents,
   triggerCsvDownload,
 } from './lib/parser';
-import { getActiveSkillMatrix } from './lib/cdm';
+import { getActiveSkillMatrix, serializeFilterState } from './lib/cdm';
+import { getNavMeta, resolveWorkspaceTab, shouldShowFilterBar } from './lib/navigation';
 import { computeAllRecommendations, type RecommendationItem } from './lib/recommendations';
 import { createSampleDatasetBundle } from './lib/sampleData';
 import { parseUploadedFile } from './lib/fileParsing';
@@ -53,12 +55,18 @@ import { ThresholdsTab } from './components/ThresholdsTab';
 import { AboutTab } from './components/AboutTab';
 import { GuidedTour } from './components/GuidedTour';
 import { PrintReport } from './components/PrintReport';
+import {
+  BlueprintPreview,
+  ConfigWorkspace,
+  ItemQualityPreview,
+  StudentsPreview,
+} from './components/WorkspacePreviews';
 
 export default function App() {
   const nextIdRef = useRef(1);
   const allocId = () => nextIdRef.current++;
 
-  const [activeTab, setActiveTab] = useState<TabId>('upload');
+  const [activeTab, setActiveTab] = useState<WorkspaceTabId>('upload');
   const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>('category');
   const [cdmSubView, setCdmSubView] = useState<'dina' | 'compareq'>('dina');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -386,7 +394,7 @@ export default function App() {
     setColOverrides({});
     setQuestionOverrides({});
     setShowFrameworkWizard(true);
-    setActiveTab('dashboard');
+    setActiveTab('cohort');
   };
 
   const handleConfirmXlsxSheet = (id: number, role: 'raw' | 'framework' | 'skip') => {
@@ -457,17 +465,44 @@ export default function App() {
     setTimeout(() => window.print(), 80);
   };
 
-  const handleRecNavigate = (tab: TabId, navKey: string) => {
+  const handleSelectTab = (tab: WorkspaceTabId) => {
     setActiveTab(tab);
-    if (tab === 'dashboard') {
+    if (tab === 'categories') {
+      setBreakdownDim('category');
+    } else if (tab === 'demographics') {
+      setBreakdownDim((prev) => (prev === 'category' ? 'language' : prev));
+    } else if (tab === 'schools') {
+      setOpenSections((prev) => ({ ...prev, schools: true, clusters: true }));
+      setTimeout(() => {
+        document.getElementById('section-schools')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    } else if (tab === 'correlations') {
+      setOpenSections((prev) => ({ ...prev, patterns: true }));
+      setTimeout(() => {
+        document.getElementById('section-patterns')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
+
+  const handleRecNavigate = (tab: TabId, navKey: string) => {
+    const resolved = resolveWorkspaceTab(tab, navKey);
+    if (resolved === 'schools' || resolved === 'correlations' || resolved === 'cohort') {
+      setActiveTab(resolved);
       setOpenSections((prev) => ({ ...prev, [navKey]: true }));
       setTimeout(() => {
         document.getElementById(`section-${navKey}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);
-    } else if (tab === 'cdm') {
+    } else if (resolved === 'cdm') {
       setCdmSubView(navKey === 'compareq' ? 'compareq' : 'dina');
+      setActiveTab('cdm');
+    } else {
+      handleSelectTab(resolved);
     }
   };
+
+  const activeNavMeta = getNavMeta(activeTab);
+  const showFilters = shouldShowFilterBar(activeTab);
+  const currentFilterSnap = useMemo(() => serializeFilterState(filterState), [filterState]);
 
   const hasRaw = activeRawEntry !== null;
   const hasFramework = activeFrameworkEntry !== null || resolvedQ !== null;
@@ -477,7 +512,7 @@ export default function App() {
       <div className="no-print flex min-h-screen">
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={handleSelectTab}
           hasRaw={hasRaw}
           hasFramework={hasFramework}
           hasCdm={cdmResult !== null}
@@ -507,61 +542,69 @@ export default function App() {
                 >
                   <Menu className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <div className="truncate text-xs text-ink-soft">
-                  {activeRawEntry ? (
-                    <>
-                      <span className="font-semibold text-ink">{activeRawEntry.label}</span>
+                <div className="flex min-w-0 items-center gap-2 truncate text-xs text-ink-soft">
+                  <span className="shrink-0 font-medium uppercase tracking-wider text-ink-soft/80">
+                    {activeNavMeta.groupLabel}
+                  </span>
+                  <span aria-hidden="true" className="text-hairline">
+                    /
+                  </span>
+                  <span className="truncate font-semibold text-ink">{activeNavMeta.label}</span>
+                  {activeRawEntry && (
+                    <span className="hidden truncate text-ink-soft md:inline">
+                      <span aria-hidden="true"> · </span>
+                      {activeRawEntry.label}
                       {pipeline.framework && (
                         <>
                           <span aria-hidden="true"> · </span>
-                          <span>
-                            {resolvedQ ? `Resolved Q-matrix` : activeFrameworkEntry?.label}
-                          </span>
+                          {resolvedQ ? 'Resolved Q-matrix' : activeFrameworkEntry?.label}
                         </>
                       )}
-                    </>
-                  ) : (
-                    <span className="font-medium text-ink">Bebras Skills Dashboard</span>
+                    </span>
                   )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setFilterOpen((o) => !o)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent"
-              >
-                <Filter className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-                <span className="hidden sm:inline">{filterOpen ? 'Hide filters' : 'Filters'}</span>
-              </button>
+              {showFilters && (
+                <button
+                  type="button"
+                  onClick={() => setFilterOpen((o) => !o)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent"
+                >
+                  <Filter className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  <span className="hidden sm:inline">{filterOpen ? 'Hide filters' : 'Filters'}</span>
+                </button>
+              )}
             </header>
 
-            <FilterSidebar
-              open={filterOpen}
-              onClose={() => setFilterOpen(false)}
-              masterySource={masterySource}
-              onChangeMasterySource={setMasterySource}
-              hasCdm={cdmResult !== null}
-              filterDefs={filterDefs}
-              filterState={filterState}
-              onToggleFilterValue={(col, val) => {
-                setFilterState((prev) => {
-                  const cur = new Set(prev[col] ?? []);
-                  if (cur.has(val)) cur.delete(val);
-                  else cur.add(val);
-                  return { ...prev, [col]: cur };
-                });
-              }}
-              onClearFilterCol={(col) => {
-                setFilterState((prev) => {
-                  const next = { ...prev };
-                  delete next[col];
-                  return next;
-                });
-              }}
-              onResetFilters={() => setFilterState({})}
-              filteredCount={filteredStudents.length}
-              totalCount={pipeline.studentsDeduped.length}
-            />
+            {showFilters && (
+              <FilterSidebar
+                open={filterOpen}
+                onClose={() => setFilterOpen(false)}
+                masterySource={masterySource}
+                onChangeMasterySource={setMasterySource}
+                hasCdm={cdmResult !== null}
+                filterDefs={filterDefs}
+                filterState={filterState}
+                onToggleFilterValue={(col, val) => {
+                  setFilterState((prev) => {
+                    const cur = new Set(prev[col] ?? []);
+                    if (cur.has(val)) cur.delete(val);
+                    else cur.add(val);
+                    return { ...prev, [col]: cur };
+                  });
+                }}
+                onClearFilterCol={(col) => {
+                  setFilterState((prev) => {
+                    const next = { ...prev };
+                    delete next[col];
+                    return next;
+                  });
+                }}
+                onResetFilters={() => setFilterState({})}
+                filteredCount={filteredStudents.length}
+                totalCount={pipeline.studentsDeduped.length}
+              />
+            )}
           </div>
 
           <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 lg:px-8">
@@ -589,7 +632,7 @@ export default function App() {
                 onAssignUnassigned={handleAssignUnassigned}
                 onWizardUseDefaults={() => {
                   setShowFrameworkWizard(false);
-                  setActiveTab('dashboard');
+                  setActiveTab('cohort');
                 }}
                 onWizardGoToCompareQ={() => {
                   setShowFrameworkWizard(false);
@@ -598,11 +641,26 @@ export default function App() {
                   setActiveTab('cdm');
                 }}
                 onDismissRawReconsider={() => setShowRawReconsiderBanner(false)}
-                onOpenDashboard={() => setActiveTab('dashboard')}
+                onOpenDashboard={() => setActiveTab('cohort')}
               />
             )}
 
-            {activeTab === 'dashboard' && (
+            {activeTab === 'config' && (
+              <ConfigWorkspace
+                rawHeader={pipeline.rawHeader}
+                roleCols={pipeline.roleCols}
+                colOverrides={colOverrides}
+                onChangeColOverride={(key, col) => setColOverrides((prev) => ({ ...prev, [key]: col }))}
+                onResetColOverrides={() => setColOverrides({})}
+                framework={pipeline.framework}
+                questionOverrides={questionOverrides}
+                onChangeQuestionOverride={(idx, col) => setQuestionOverrides((prev) => ({ ...prev, [idx]: col }))}
+                onResetQuestionOverrides={() => setQuestionOverrides({})}
+                onNavigate={handleSelectTab}
+              />
+            )}
+
+            {(activeTab === 'cohort' || activeTab === 'schools' || activeTab === 'correlations') && (
               <DashboardTab
                 students={filteredStudents}
                 totalStudentsUnfiltered={pipeline.studentsDeduped.length}
@@ -620,15 +678,30 @@ export default function App() {
                 onGoToUpload={() => setActiveTab('upload')}
                 onOpenBreakdown={(dim) => {
                   setBreakdownDim(dim);
-                  setActiveTab('breakdown');
+                  setActiveTab(dim === 'category' ? 'categories' : 'demographics');
                 }}
+                titleOverride={activeNavMeta.label}
+                subtitleOverride={activeNavMeta.instruction}
               />
             )}
 
-            {activeTab === 'breakdown' && (
+            {activeTab === 'students' && (
+              <StudentsPreview
+                students={filteredStudents}
+                roleCols={pipeline.roleCols}
+                skillMatrix={activeSkillMatrix}
+                identifiedQuestions={pipeline.identifiedQuestions}
+                masteryThreshold={thresholds.masteryThreshold}
+                masterySource={masterySource}
+                hasCdm={cdmResult !== null}
+                onNavigate={handleSelectTab}
+              />
+            )}
+
+            {(activeTab === 'categories' || activeTab === 'demographics') && (
               <BreakdownTab
-                key={breakdownDim}
-                initialDimension={breakdownDim}
+                key={`${activeTab}-${breakdownDim}`}
+                initialDimension={activeTab === 'categories' ? 'category' : breakdownDim}
                 students={filteredStudents}
                 rawHeader={pipeline.rawHeader}
                 roleCols={pipeline.roleCols}
@@ -640,6 +713,27 @@ export default function App() {
                 onSaveInsight={(k, ins) => setInsights((prev) => ({ ...prev, [k]: ins }))}
                 onGoToUpload={() => setActiveTab('upload')}
                 onGoToLog={() => setActiveTab('log')}
+              />
+            )}
+
+            {activeTab === 'blueprint' && (
+              <BlueprintPreview
+                identifiedQuestions={pipeline.identifiedQuestions}
+                onNavigate={handleSelectTab}
+                onOpenCompareQ={() => {
+                  setCdmSubView('compareq');
+                  setActiveTab('cdm');
+                }}
+              />
+            )}
+
+            {activeTab === 'items' && (
+              <ItemQualityPreview
+                students={filteredStudents}
+                identifiedQuestions={pipeline.identifiedQuestions}
+                cdmResult={cdmResult}
+                currentFilterSnap={currentFilterSnap}
+                onNavigate={handleSelectTab}
               />
             )}
 
@@ -663,29 +757,34 @@ export default function App() {
             )}
 
             {activeTab === 'cdm' && (
-              <CdmTab
-                key={cdmSubView}
-                initialSubView={cdmSubView}
-                rawHeader={pipeline.rawHeader}
-                students={filteredStudents}
-                identifiedQuestions={pipeline.identifiedQuestions}
-                usernameCol={pipeline.roleCols.username}
-                frameworkCandidates={frameworkCandidates}
-                rule={thresholds.cdmBinarizeRule}
-                onChangeRule={(rule) => setThresholds((prev) => ({ ...prev, cdmBinarizeRule: rule }))}
-                masteryThreshold={thresholds.masteryThreshold}
-                filterState={filterState}
-                cdmResult={cdmResult}
-                onSaveCdmResult={(res) => setCdmResult(res)}
-                compareQInfo={compareQInfo}
-                onSaveCompareQInfo={setCompareQInfo}
-                onApplyResolvedQ={(q) => {
-                  setResolvedQ(q);
-                  setActiveTab('dashboard');
-                }}
-                insights={insights}
-                onSaveInsight={(k, ins) => setInsights((prev) => ({ ...prev, [k]: ins }))}
-              />
+              <div className="space-y-4">
+                <div className="rounded border border-hairline bg-panel-subtle/60 px-4 py-2.5 text-xs text-ink-soft">
+                  CDM Model Studio runs under <span className="font-medium text-ink">Test Quality</span>; fitting the DINA model here also generates student-level posterior mastery estimates consumed by <span className="font-medium text-ink">Learner Mastery</span> views.
+                </div>
+                <CdmTab
+                  key={cdmSubView}
+                  initialSubView={cdmSubView}
+                  rawHeader={pipeline.rawHeader}
+                  students={filteredStudents}
+                  identifiedQuestions={pipeline.identifiedQuestions}
+                  usernameCol={pipeline.roleCols.username}
+                  frameworkCandidates={frameworkCandidates}
+                  rule={thresholds.cdmBinarizeRule}
+                  onChangeRule={(rule) => setThresholds((prev) => ({ ...prev, cdmBinarizeRule: rule }))}
+                  masteryThreshold={thresholds.masteryThreshold}
+                  filterState={filterState}
+                  cdmResult={cdmResult}
+                  onSaveCdmResult={(res) => setCdmResult(res)}
+                  compareQInfo={compareQInfo}
+                  onSaveCompareQInfo={setCompareQInfo}
+                  onApplyResolvedQ={(q) => {
+                    setResolvedQ(q);
+                    setActiveTab('cohort');
+                  }}
+                  insights={insights}
+                  onSaveInsight={(k, ins) => setInsights((prev) => ({ ...prev, [k]: ins }))}
+                />
+              </div>
             )}
 
             {activeTab === 'ttest' && (
@@ -735,7 +834,7 @@ export default function App() {
         stepIdx={tourStep}
         onStepChange={setTourStep}
         onClose={() => setTourOpen(false)}
-        onNavigateTab={setActiveTab}
+        onNavigateTab={handleSelectTab}
       />
 
       <PrintReport
