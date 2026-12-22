@@ -22,6 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import type { CdmValidityStatus } from '../lib/cdmProvenance';
 import { NAV_GROUPS, type NavItemConfig } from '../lib/navigation';
 import type { WorkspaceTabId } from '../lib/types';
 
@@ -30,7 +31,7 @@ interface SidebarProps {
   onSelectTab: (tab: WorkspaceTabId) => void;
   hasRaw: boolean;
   hasFramework: boolean;
-  hasCdm: boolean;
+  cdmStatus: CdmValidityStatus;
   onExportCsv: () => void;
   onPrintReport: () => void;
   onStartTour: () => void;
@@ -64,7 +65,7 @@ export function Sidebar({
   onSelectTab,
   hasRaw,
   hasFramework,
-  hasCdm,
+  cdmStatus,
   onExportCsv,
   onPrintReport,
   onStartTour,
@@ -175,8 +176,22 @@ export function Sidebar({
               </li>
               <li className="flex items-center justify-between">
                 <span>CDM model fit</span>
-                <span className={hasCdm ? 'font-medium text-accent' : 'text-ink-soft/70'}>
-                  {hasCdm ? 'Ready' : 'Optional'}
+                <span
+                  className={
+                    cdmStatus === 'current'
+                      ? 'font-medium text-accent'
+                      : cdmStatus === 'stale' || cdmStatus === 'unavailable'
+                        ? 'font-medium text-amber'
+                        : 'text-ink-soft/70'
+                  }
+                >
+                  {cdmStatus === 'current'
+                    ? 'Current'
+                    : cdmStatus === 'stale'
+                      ? 'Stale'
+                      : cdmStatus === 'unavailable'
+                        ? 'Unverified'
+                        : 'Optional'}
                 </span>
               </li>
             </ul>

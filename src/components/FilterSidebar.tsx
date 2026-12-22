@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, RotateCcw, X } from 'lucide-react';
+import type { CdmValidityStatus } from '../lib/cdmProvenance';
 import type { MasterySource } from '../lib/types';
 
 export interface FilterDef {
@@ -13,7 +14,7 @@ interface FilterSidebarProps {
   onClose: () => void;
   masterySource: MasterySource;
   onChangeMasterySource: (source: MasterySource) => void;
-  hasCdm: boolean;
+  cdmStatus: CdmValidityStatus;
   filterDefs: FilterDef[];
   filterState: Record<number, Set<string>>;
   onToggleFilterValue: (col: number, val: string) => void;
@@ -137,7 +138,7 @@ export function FilterSidebar({
   onClose,
   masterySource,
   onChangeMasterySource,
-  hasCdm,
+  cdmStatus,
   filterDefs,
   filterState,
   onToggleFilterValue,
@@ -147,6 +148,15 @@ export function FilterSidebar({
   totalCount,
 }: FilterSidebarProps) {
   const activeFilterCount = Object.values(filterState).reduce((acc, s) => acc + s.size, 0);
+  const cdmReady = cdmStatus === 'current';
+  const cdmOptionNote =
+    cdmStatus === 'current'
+      ? '(current)'
+      : cdmStatus === 'stale'
+        ? '(stale — re-run CDM)'
+        : cdmStatus === 'unavailable'
+          ? '(provenance unavailable)'
+          : '(run CDM first)';
 
   if (!open) return null;
 
@@ -168,8 +178,8 @@ export function FilterSidebar({
               className="rounded border border-hairline bg-canvas px-2 py-1 text-xs font-medium text-ink focus:border-accent focus:outline-none"
             >
               <option value="scoring">Bebras tier scoring (%)</option>
-              <option value="cdm" disabled={!hasCdm}>
-                CDM DINA mastery {hasCdm ? '(ready)' : '(run CDM first)'}
+              <option value="cdm" disabled={!cdmReady}>
+                CDM DINA mastery {cdmOptionNote}
               </option>
             </select>
           </div>

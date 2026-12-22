@@ -19,8 +19,12 @@ import {
   cdmMarginalMastery,
   cdmResolveByMajorityVote,
   cdmResolveDisputedByResponseData,
-  serializeFilterState,
 } from '../lib/cdm';
+import {
+  buildCdmProvenance,
+  type CdmContextSignatures,
+  type CdmValidationResult,
+} from '../lib/cdmProvenance';
 import { mean } from '../lib/stats';
 import { triggerCsvDownload } from '../lib/parser';
 import { DataTable } from './DataTable';
@@ -36,7 +40,8 @@ interface CdmTabProps {
   rule: CdmBinarizeRule;
   onChangeRule: (rule: CdmBinarizeRule) => void;
   masteryThreshold: number;
-  filterState: Record<number, Set<string>>;
+  cdmContext: CdmContextSignatures;
+  cdmValidation: CdmValidationResult;
   cdmResult: CdmResult | null;
   onSaveCdmResult: (res: CdmResult) => void;
   compareQInfo: CompareQInfo | null;
@@ -56,7 +61,8 @@ export function CdmTab({
   rule,
   onChangeRule,
   masteryThreshold,
-  filterState,
+  cdmContext,
+  cdmValidation,
   cdmResult,
   onSaveCdmResult,
   compareQInfo,
@@ -79,8 +85,8 @@ export function CdmTab({
     rows: Array<{ question: string; skill: string; detail: string; value: string }>;
   } | null>(null);
 
-  const currentFilterSnap = useMemo(() => serializeFilterState(filterState), [filterState]);
-  const isStale = Boolean(cdmResult && (cdmResult.filterSnapshot !== currentFilterSnap || cdmResult.rule !== rule));
+  const isStale = cdmValidation.status === 'stale';
+  const isUnavailable = cdmValidation.status === 'unavailable';
 
   const agreementGrid = useMemo(() => {
     if (frameworkCandidates.length < 2 || rawHeader.length === 0) return null;
@@ -159,8 +165,9 @@ export function CdmTab({
           marginals,
           studentsUsed: students,
           itemsUsed: identifiedQuestions,
-          filterSnapshot: currentFilterSnap,
+          filterSnapshot: cdmContext.filterSnapshot,
           rule,
+          provenance: buildCdmProvenance(cdmContext),
         });
       } catch (err) {
         setCdmError(err instanceof Error ? err.message : 'CDM fitting failed.');
@@ -301,15 +308,38 @@ export function CdmTab({
             )}
           </section>
 
-          {isStale && (
-            <div className="flex items-center gap-2 rounded border border-amber/40 bg-amber-soft p-3 text-xs text-ink">
-              <AlertCircle className="h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
-              Filters or rules changed — click “Run DINA analysis” to refresh.
+          {(isStale || isUnavailable) && (
+            <div className="flex items-start gap-2 rounded border border-amber/40 bg-amber-soft p-3 text-xs text-ink">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber" aria-hidden="true" />
+              <div>
+                <span className="font-semibold">{cdmValidation.summary}.</span> {cdmValidation.detail}
+                {cdmResult?.provenance && (
+                  <span className="mt-1 block text-[11px] text-ink-soft">
+                    Previous fit: {cdmResult.provenance.datasetLabel} · {cdmResult.provenance.qMatrixLabel} · {cdmResult.provenance.cohortSize} students · rule {cdmResult.provenance.rule}.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {cdmValidation.status === 'current' && cdmResult?.provenance && (
+            <div className="flex items-center gap-2 rounded border border-accent/30 bg-accent-soft/40 px-3 py-2 text-xs text-ink">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <span>
+                Current for {cdmResult.provenance.datasetLabel} · {cdmResult.provenance.qMatrixLabel} ·{' '}
+                {cdmResult.provenance.cohortSize} students · {cdmResult.provenance.itemCount} items · rule{' '}
+                {cdmResult.provenance.rule}.
+              </span>
             </div>
           )}
 
           {cdmResult && (
             <>
+              {(isStale || isUnavailable) && (
+                <p className="text-xs font-medium text-amber">
+                  Shown below for inspection only — not active as current analytical evidence.
+                </p>
+              )}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[
                   { label: 'Students fit', value: String(cdmResult.studentsUsed.length) },

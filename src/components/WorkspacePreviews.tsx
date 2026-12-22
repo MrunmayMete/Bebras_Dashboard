@@ -13,6 +13,7 @@ import {
 } from '../lib/types';
 import { computeStudentTotalPercent, schoolLabel } from '../lib/parser';
 import { computeQuestionDiscrimination } from '../lib/recommendations';
+import type { CdmValidationResult } from '../lib/cdmProvenance';
 import { DataTable } from './DataTable';
 
 function EmptyState({
@@ -181,7 +182,8 @@ interface StudentsPreviewProps {
   identifiedQuestions: MatchedQuestion[];
   masteryThreshold: number;
   masterySource: 'scoring' | 'cdm';
-  hasCdm: boolean;
+  cdmResult: CdmResult | null;
+  cdmValidation: CdmValidationResult;
   onNavigate: (tab: WorkspaceTabId) => void;
 }
 
@@ -192,9 +194,12 @@ export function StudentsPreview({
   identifiedQuestions,
   masteryThreshold,
   masterySource,
-  hasCdm,
+  cdmResult,
+  cdmValidation,
   onNavigate,
 }: StudentsPreviewProps) {
+  const showingCdm = masterySource === 'cdm' && cdmValidation.isValid;
+  const cdmBlocked = masterySource === 'cdm' && !cdmValidation.isValid;
   const previewRows = useMemo(() => {
     return students.slice(0, 12).map((row, idx) => {
       const uname =
@@ -232,7 +237,7 @@ export function StudentsPreview({
           onClick={() => onNavigate('cdm')}
           className="inline-flex shrink-0 items-center gap-1.5 rounded border border-hairline bg-panel px-3 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent"
         >
-          {hasCdm ? 'Open CDM Model Studio' : 'Run CDM for posterior probabilities'}
+          {cdmResult ? 'Open CDM Model Studio' : 'Run CDM for posterior probabilities'}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -246,6 +251,13 @@ export function StudentsPreview({
         />
       ) : (
         <>
+          {cdmBlocked && (
+            <div className="rounded border border-amber/40 bg-amber-soft/30 px-4 py-3 text-xs text-ink">
+              <span className="font-semibold">{cdmValidation.summary}.</span>{' '}
+              Showing observed scoring percentages instead of DINA posterior probabilities. {cdmValidation.detail}
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="rounded border border-hairline bg-panel p-4">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Active cohort</div>
@@ -255,9 +267,12 @@ export function StudentsPreview({
             <div className="rounded border border-hairline bg-panel p-4">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Active construct</div>
               <div className="mt-1 font-serif text-xl font-medium text-ink">
-                {masterySource === 'cdm' && hasCdm ? 'DINA posterior %' : 'Observed scoring %'}
+                {showingCdm ? 'DINA posterior %' : 'Observed scoring %'}
               </div>
-              <div className="mt-0.5 text-xs text-ink-soft">Mastery cutoff: {masteryThreshold}%</div>
+              <div className="mt-0.5 text-xs text-ink-soft">
+                Mastery cutoff: {masteryThreshold}%
+                {cdmBlocked ? ' · CDM unavailable' : ''}
+              </div>
             </div>
             <div className="rounded border border-hairline bg-panel p-4">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Matched items</div>
@@ -271,7 +286,7 @@ export function StudentsPreview({
           <section className="rounded border border-hairline bg-panel p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-serif text-lg font-medium text-ink">
-                Cohort preview (first {Math.min(12, students.length)} of {students.length} students)
+                12-student preview (showing {Math.min(12, students.length)} of {students.length} students)
               </h2>
               <button
                 type="button"
@@ -283,14 +298,20 @@ export function StudentsPreview({
             </div>
             <DataTable
               compact
-              headers={['Student', 'School', 'Overall %', 'Skills ≥ cutoff', 'Missing items']}
+              headers={[
+                'Student',
+                'School',
+                'Overall %',
+                showingCdm ? 'CDM skills ≥ cutoff' : 'Score skills ≥ cutoff',
+                'Missing items',
+              ]}
               rows={previewRows}
               filename="student_mastery_preview.csv"
             />
           </section>
 
           <p className="text-xs text-ink-soft">
-            Phase 4 expands this view into the full searchable explorer with a 6-section Student Detail Drawer comparing observed scoring percentages and DINA posterior mastery probabilities side by side.
+            This is a 12-student preview, not the full searchable explorer. Phase 4 expands this view with search, sorting, and a Student Detail Drawer comparing observed scoring percentages and DINA posterior mastery probabilities side by side.
           </p>
         </>
       )}
@@ -317,11 +338,13 @@ export function BlueprintPreview({ identifiedQuestions, onNavigate, onOpenCompar
       const total = counts.Easy + counts.Medium + counts.Hard + counts.Untiered;
       return { skill, ...counts, total };
     });
+    const totalMappings = skillRows.reduce((sum, r) => sum + r.total, 0);
+    const hasUntiered = skillRows.some((r) => r.Untiered > 0);
     const multiSkillCount = identifiedQuestions.filter(
       (q) => q.vector.reduce((sum, v) => sum + (v === 1 ? 1 : 0), 0) >= 2,
     ).length;
     const absentCount = skillRows.filter((r) => r.total === 0).length;
-    return { skillRows, multiSkillCount, absentCount };
+    return { skillRows, multiSkillCount, absentCount, totalMappings, hasUntiered };
   }, [identifiedQuestions]);
 
   return (
@@ -358,14 +381,16 @@ export function BlueprintPreview({ identifiedQuestions, onNavigate, onOpenCompar
               <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">
                 {identifiedQuestions.length}
               </div>
-              <div className="mt-0.5 text-xs text-ink-soft">Items linked to Q-matrix skills</div>
+              <div className="mt-0.5 text-xs text-ink-soft">
+                Unique items ({summary.totalMappings} total skill mappings)
+              </div>
             </div>
             <div className="rounded border border-hairline bg-panel p-4">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Multi-skill items</div>
               <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">
                 {summary.multiSkillCount}
               </div>
-              <div className="mt-0.5 text-xs text-ink-soft">Questions mapped to 2+ skills</div>
+              <div className="mt-0.5 text-xs text-ink-soft">Counted once per mapped skill below</div>
             </div>
             <div className="rounded border border-hairline bg-panel p-4">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Uncovered skills</div>
@@ -381,17 +406,30 @@ export function BlueprintPreview({ identifiedQuestions, onNavigate, onOpenCompar
           </div>
 
           <section className="rounded border border-hairline bg-panel p-5">
-            <h2 className="mb-3 font-serif text-lg font-medium text-ink">Item counts by skill &amp; difficulty tier</h2>
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-serif text-lg font-medium text-ink">Skill mappings by difficulty tier</h2>
+              <span className="text-xs text-ink-soft">
+                Multi-skill items appear in each applicable skill row
+              </span>
+            </div>
             <DataTable
               compact
-              headers={['Skill', ...TIER_ORDER, 'Total mappings']}
-              rows={summary.skillRows.map((r) => [r.skill, r.Easy, r.Medium, r.Hard, r.total])}
+              headers={
+                summary.hasUntiered
+                  ? ['Skill', ...TIER_ORDER, 'Untiered', 'Skill mappings']
+                  : ['Skill', ...TIER_ORDER, 'Skill mappings']
+              }
+              rows={summary.skillRows.map((r) =>
+                summary.hasUntiered
+                  ? [r.skill, r.Easy, r.Medium, r.Hard, r.Untiered, r.total]
+                  : [r.skill, r.Easy, r.Medium, r.Hard, r.total],
+              )}
               filename="test_blueprint_counts.csv"
             />
           </section>
 
           <p className="text-xs text-ink-soft">
-            Phase 5 adds the coverage-versus-balance heatmap, unmapped question audit, and the Assessment Coverage &amp; Evidence Map connecting skills straight to item metrics.
+            This preview separates unique matched questions from total skill mappings without computing a composite quality score. Coverage-versus-balance heatmaps, unmapped question audits, and the full Assessment Coverage &amp; Evidence Map are deferred to Phase 5.
           </p>
         </>
       )}
@@ -403,7 +441,7 @@ interface ItemQualityPreviewProps {
   students: string[][];
   identifiedQuestions: MatchedQuestion[];
   cdmResult: CdmResult | null;
-  currentFilterSnap: string;
+  cdmValidation: CdmValidationResult;
   onNavigate: (tab: WorkspaceTabId) => void;
 }
 
@@ -411,15 +449,24 @@ export function ItemQualityPreview({
   students,
   identifiedQuestions,
   cdmResult,
-  currentFilterSnap,
+  cdmValidation,
   onNavigate,
 }: ItemQualityPreviewProps) {
-  const isCdmStale = Boolean(cdmResult && cdmResult.filterSnapshot !== currentFilterSnap);
+  const showCdmParams = cdmValidation.isValid && cdmResult !== null;
+
+  const statusBadge =
+    cdmValidation.status === 'current'
+      ? 'DINA · Current'
+      : cdmValidation.status === 'stale'
+        ? 'DINA · Stale'
+        : cdmValidation.status === 'unavailable'
+          ? 'DINA · Unverified'
+          : 'Classical only';
 
   const rows = useMemo(() => {
     const classical = computeQuestionDiscrimination(students, identifiedQuestions);
     const cdmByCol = new Map<number, { s: number; g: number; idi: number }>();
-    if (cdmResult) {
+    if (showCdmParams && cdmResult) {
       cdmResult.itemsUsed.forEach((item, idx) => {
         const s = cdmResult.s[idx];
         const g = cdmResult.g[idx];
@@ -440,7 +487,7 @@ export function ItemQualityPreview({
         dina ? dina.idi.toFixed(3) : '—',
       ];
     });
-  }, [students, identifiedQuestions, cdmResult]);
+  }, [students, identifiedQuestions, cdmResult, showCdmParams]);
 
   return (
     <div className="space-y-6">
@@ -470,7 +517,7 @@ export function ItemQualityPreview({
         />
       ) : (
         <>
-          {!cdmResult && (
+          {cdmValidation.status === 'none' && (
             <div className="rounded border border-hairline bg-panel-subtle/60 px-4 py-3 text-xs text-ink-soft">
               Classical discrimination is shown immediately from the active cohort (n = {students.length}). Run the DINA model in{' '}
               <button type="button" onClick={() => onNavigate('cdm')} className="font-medium text-accent underline">
@@ -480,9 +527,24 @@ export function ItemQualityPreview({
             </div>
           )}
 
-          {isCdmStale && (
+          {(cdmValidation.status === 'stale' || cdmValidation.status === 'unavailable') && (
             <div className="rounded border border-amber/40 bg-amber-soft/30 px-4 py-3 text-xs text-ink">
-              CDM columns (<em>s</em>, <em>g</em>, IDI) were fitted on a different filter snapshot ({cdmResult?.filterSnapshot || 'unfiltered'}). Re-run in CDM Model Studio before comparing with the current cohort.
+              <div className="font-semibold">{cdmValidation.summary} — DINA parameters hidden</div>
+              <p className="mt-0.5 text-ink-soft">
+                {cdmValidation.detail} DINA columns (<em>s</em>, <em>g</em>, IDI) are cleared to <span className="font-mono">—</span> until re-estimated against the current dataset, Q-matrix, cohort, filters, and binarization rule.
+              </p>
+              {cdmResult?.provenance && (
+                <p className="mt-1 font-mono text-[11px] text-ink-soft">
+                  Previous fit: {cdmResult.provenance.datasetLabel || 'dataset'} · {cdmResult.provenance.qMatrixLabel || 'Q-matrix'} · n = {cdmResult.provenance.cohortSize} · {cdmResult.provenance.rule}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('cdm')}
+                className="mt-2 font-medium text-accent underline"
+              >
+                Open CDM Model Studio to re-run
+              </button>
             </div>
           )}
 
@@ -491,8 +553,16 @@ export function ItemQualityPreview({
               <h2 className="font-serif text-lg font-medium text-ink">
                 Independent item diagnostics ({identifiedQuestions.length} items · n = {students.length})
               </h2>
-              <span className="font-mono text-[11px] uppercase tracking-wider text-ink-soft">
-                {cdmResult ? `DINA · ${isCdmStale ? 'Stale' : 'Current'}` : 'Classical only'}
+              <span
+                className={`font-mono text-[11px] uppercase tracking-wider ${
+                  cdmValidation.status === 'current'
+                    ? 'text-accent'
+                    : cdmValidation.status === 'stale' || cdmValidation.status === 'unavailable'
+                      ? 'text-amber'
+                      : 'text-ink-soft'
+                }`}
+              >
+                {statusBadge}
               </span>
             </div>
             <DataTable

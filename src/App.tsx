@@ -37,6 +37,7 @@ import {
   triggerCsvDownload,
 } from './lib/parser';
 import { getActiveSkillMatrix, serializeFilterState } from './lib/cdm';
+import { computeCdmContextSignatures, validateCdmProvenance } from './lib/cdmProvenance';
 import { getNavMeta, resolveWorkspaceTab, shouldShowFilterBar } from './lib/navigation';
 import { computeAllRecommendations, type RecommendationItem } from './lib/recommendations';
 import { createSampleDatasetBundle } from './lib/sampleData';
@@ -61,6 +62,10 @@ import {
   ItemQualityPreview,
   StudentsPreview,
 } from './components/WorkspacePreviews';
+
+const COHORT_SECTIONS = ['overview', 'overall', 'skills', 'tier', 'mastery', 'support'];
+const SCHOOL_SECTIONS = ['schools', 'clusters'];
+const CORRELATION_SECTIONS = ['patterns'];
 
 export default function App() {
   const nextIdRef = useRef(1);
@@ -274,9 +279,49 @@ export default function App() {
     [filteredStudents, pipeline.identifiedQuestions, pipeline.extremes],
   );
 
+  const currentFilterSnap = useMemo(() => serializeFilterState(filterState), [filterState]);
+
+  const cdmContext = useMemo(
+    () =>
+      computeCdmContextSignatures({
+        rawRows: activeRawEntry?.rows ?? null,
+        rawHeader: pipeline.rawHeader,
+        roleCols: pipeline.roleCols,
+        datasetLabel: activeRawEntry?.label ?? '',
+        framework: pipeline.framework,
+        resolvedQ,
+        qMatrixLabel: resolvedQ ? resolvedQ.sourceLabel : activeFrameworkEntry?.label ?? '',
+        identifiedQuestions: pipeline.identifiedQuestions,
+        students: filteredStudents,
+        filterSnapshot: currentFilterSnap,
+        rule: thresholds.cdmBinarizeRule,
+      }),
+    [
+      activeRawEntry,
+      pipeline.rawHeader,
+      pipeline.roleCols,
+      pipeline.framework,
+      resolvedQ,
+      activeFrameworkEntry,
+      pipeline.identifiedQuestions,
+      filteredStudents,
+      currentFilterSnap,
+      thresholds.cdmBinarizeRule,
+    ],
+  );
+
+  const cdmValidation = useMemo(
+    () => validateCdmProvenance(cdmResult, cdmContext),
+    [cdmResult, cdmContext],
+  );
+
+  const validCdmResult = cdmValidation.isValid ? cdmResult : null;
+  const effectiveMasterySource: MasterySource =
+    masterySource === 'cdm' && cdmValidation.isValid ? 'cdm' : 'scoring';
+
   const activeSkillMatrix = useMemo(
-    () => getActiveSkillMatrix(filteredStudents, scoringMatrix, masterySource, cdmResult),
-    [filteredStudents, scoringMatrix, masterySource, cdmResult],
+    () => getActiveSkillMatrix(filteredStudents, scoringMatrix, effectiveMasterySource, validCdmResult),
+    [filteredStudents, scoringMatrix, effectiveMasterySource, validCdmResult],
   );
 
   const tierPercents = useMemo(
@@ -297,8 +342,8 @@ export default function App() {
         identifiedQuestions: pipeline.identifiedQuestions,
         allMatched: pipeline.allMatched,
         thresholds,
-        masterySource,
-        cdmResult,
+        masterySource: effectiveMasterySource,
+        cdmResult: validCdmResult,
         compareQInfo,
         ttestRuns,
       }),
@@ -310,8 +355,8 @@ export default function App() {
       pipeline.identifiedQuestions,
       pipeline.allMatched,
       thresholds,
-      masterySource,
-      cdmResult,
+      effectiveMasterySource,
+      validCdmResult,
       compareQInfo,
       ttestRuns,
     ],
@@ -444,7 +489,7 @@ export default function App() {
     const header = [
       ...pipeline.rawHeader,
       'BonusFree_Total_Pct',
-      ...SKILLS.map((s) => `Skill_${s}_${masterySource === 'cdm' ? 'CDM' : 'Score'}`),
+      ...SKILLS.map((s) => `Skill_${s}_${effectiveMasterySource === 'cdm' ? 'CDM' : 'Score'}`),
     ];
     const rows = filteredStudents.map((row, i) => [
       ...row,
@@ -473,14 +518,8 @@ export default function App() {
       setBreakdownDim((prev) => (prev === 'category' ? 'language' : prev));
     } else if (tab === 'schools') {
       setOpenSections((prev) => ({ ...prev, schools: true, clusters: true }));
-      setTimeout(() => {
-        document.getElementById('section-schools')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
     } else if (tab === 'correlations') {
       setOpenSections((prev) => ({ ...prev, patterns: true }));
-      setTimeout(() => {
-        document.getElementById('section-patterns')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
     }
   };
 
@@ -502,10 +541,13 @@ export default function App() {
 
   const activeNavMeta = getNavMeta(activeTab);
   const showFilters = shouldShowFilterBar(activeTab);
-  const currentFilterSnap = useMemo(() => serializeFilterState(filterState), [filterState]);
 
   const hasRaw = activeRawEntry !== null;
   const hasFramework = activeFrameworkEntry !== null || resolvedQ !== null;
+  const masterySourceLabel =
+    effectiveMasterySource === 'cdm'
+      ? 'DINA posterior probabilities (current)'
+      : 'Observed Bebras tier scoring (%)';
 
   return (
     <div className="min-h-screen overflow-x-clip bg-canvas text-ink">
@@ -515,7 +557,7 @@ export default function App() {
           onSelectTab={handleSelectTab}
           hasRaw={hasRaw}
           hasFramework={hasFramework}
-          hasCdm={cdmResult !== null}
+          cdmStatus={cdmValidation.status}
           onExportCsv={handleExportProcessedCsv}
           onPrintReport={triggerPrintFull}
           onStartTour={() => {
@@ -582,7 +624,7 @@ export default function App() {
                 onClose={() => setFilterOpen(false)}
                 masterySource={masterySource}
                 onChangeMasterySource={setMasterySource}
-                hasCdm={cdmResult !== null}
+                cdmStatus={cdmValidation.status}
                 filterDefs={filterDefs}
                 filterState={filterState}
                 onToggleFilterValue={(col, val) => {
@@ -608,6 +650,31 @@ export default function App() {
           </div>
 
           <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 lg:px-8">
+            {showFilters && masterySource === 'cdm' && !cdmValidation.isValid && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded border border-amber/40 bg-amber-soft/30 px-4 py-2.5 text-xs text-ink">
+                <div>
+                  <span className="font-semibold">{cdmValidation.summary}.</span>{' '}
+                  Using observed scoring percentages until DINA is re-run. {cdmValidation.detail}
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setMasterySource('scoring')}
+                    className="font-medium text-ink underline"
+                  >
+                    Switch to Scoring
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('cdm')}
+                    className="font-medium text-accent underline"
+                  >
+                    Open CDM Studio
+                  </button>
+                </div>
+              </div>
+            )}
+
             {activeTab === 'upload' && (
               <UploadTab
                 library={library}
@@ -668,7 +735,7 @@ export default function App() {
                 skillMatrix={activeSkillMatrix}
                 tierPercents={tierPercents}
                 identifiedQuestions={pipeline.identifiedQuestions}
-                masterySource={masterySource}
+                masterySource={effectiveMasterySource}
                 thresholds={thresholds}
                 onUpdateThresholds={(patch) => setThresholds((prev) => ({ ...prev, ...patch }))}
                 insights={insights}
@@ -680,6 +747,13 @@ export default function App() {
                   setBreakdownDim(dim);
                   setActiveTab(dim === 'category' ? 'categories' : 'demographics');
                 }}
+                visibleSections={
+                  activeTab === 'cohort'
+                    ? COHORT_SECTIONS
+                    : activeTab === 'schools'
+                      ? SCHOOL_SECTIONS
+                      : CORRELATION_SECTIONS
+                }
                 titleOverride={activeNavMeta.label}
                 subtitleOverride={activeNavMeta.instruction}
               />
@@ -693,7 +767,8 @@ export default function App() {
                 identifiedQuestions={pipeline.identifiedQuestions}
                 masteryThreshold={thresholds.masteryThreshold}
                 masterySource={masterySource}
-                hasCdm={cdmResult !== null}
+                cdmResult={cdmResult}
+                cdmValidation={cdmValidation}
                 onNavigate={handleSelectTab}
               />
             )}
@@ -707,7 +782,7 @@ export default function App() {
                 roleCols={pipeline.roleCols}
                 skillMatrix={activeSkillMatrix}
                 identifiedQuestions={pipeline.identifiedQuestions}
-                masterySource={masterySource}
+                masterySource={effectiveMasterySource}
                 thresholds={thresholds}
                 insights={insights}
                 onSaveInsight={(k, ins) => setInsights((prev) => ({ ...prev, [k]: ins }))}
@@ -732,7 +807,7 @@ export default function App() {
                 students={filteredStudents}
                 identifiedQuestions={pipeline.identifiedQuestions}
                 cdmResult={cdmResult}
-                currentFilterSnap={currentFilterSnap}
+                cdmValidation={cdmValidation}
                 onNavigate={handleSelectTab}
               />
             )}
@@ -772,7 +847,8 @@ export default function App() {
                   rule={thresholds.cdmBinarizeRule}
                   onChangeRule={(rule) => setThresholds((prev) => ({ ...prev, cdmBinarizeRule: rule }))}
                   masteryThreshold={thresholds.masteryThreshold}
-                  filterState={filterState}
+                  cdmContext={cdmContext}
+                  cdmValidation={cdmValidation}
                   cdmResult={cdmResult}
                   onSaveCdmResult={(res) => setCdmResult(res)}
                   compareQInfo={compareQInfo}
@@ -844,10 +920,12 @@ export default function App() {
         studentCount={filteredStudents.length}
         identifiedQuestions={pipeline.identifiedQuestions}
         skillMatrix={activeSkillMatrix}
+        masterySourceLabel={masterySourceLabel}
         masteryThreshold={thresholds.masteryThreshold}
         benchmark={thresholds.benchmark}
         insights={insights}
         cdmResult={cdmResult}
+        cdmValidation={cdmValidation}
         compareQInfo={compareQInfo}
         ttestRuns={ttestRuns}
         printRecs={printRecs}

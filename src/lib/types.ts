@@ -257,6 +257,22 @@ export interface DendrogramNode {
   leafNames: string[];
 }
 
+export interface CdmProvenance {
+  schemaVersion: 1;
+  modelType: 'dina';
+  datasetSignature: string;
+  datasetLabel: string;
+  qMatrixSignature: string;
+  qMatrixLabel: string;
+  cohortSignature: string;
+  cohortSize: number;
+  itemCount: number;
+  filterSnapshot: string;
+  rule: CdmBinarizeRule;
+  estimatedAt: string;
+  status: 'completed';
+}
+
 export interface CdmResult {
   s: number[];
   g: number[];
@@ -271,6 +287,7 @@ export interface CdmResult {
   itemsUsed: MatchedQuestion[];
   filterSnapshot: string;
   rule: CdmBinarizeRule;
+  provenance?: CdmProvenance;
 }
 
 export interface CompareQInfo {

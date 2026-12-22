@@ -7,6 +7,7 @@ import {
   type TtestRun,
 } from '../lib/types';
 import { mean } from '../lib/stats';
+import type { CdmValidationResult } from '../lib/cdmProvenance';
 import type { RecommendationItem } from '../lib/recommendations';
 
 interface PrintReportProps {
@@ -16,10 +17,12 @@ interface PrintReportProps {
   studentCount: number;
   identifiedQuestions: MatchedQuestion[];
   skillMatrix: (number | null)[][];
+  masterySourceLabel: string;
   masteryThreshold: number;
   benchmark: number;
   insights: Record<string, GeneratedInsight>;
   cdmResult: CdmResult | null;
+  cdmValidation: CdmValidationResult;
   compareQInfo: CompareQInfo | null;
   ttestRuns: TtestRun[];
   printRecs: RecommendationItem[];
@@ -32,10 +35,12 @@ export function PrintReport({
   studentCount,
   identifiedQuestions,
   skillMatrix,
+  masterySourceLabel,
   masteryThreshold,
   benchmark,
   insights,
   cdmResult,
+  cdmValidation,
   compareQInfo,
   ttestRuns,
   printRecs,
@@ -97,7 +102,7 @@ export function PrintReport({
       <div className="print-section border-b border-hairline pb-4">
         <h1 className="font-serif text-3xl font-semibold">Bebras Student Skills Report</h1>
         <p className="mt-1 text-xs text-ink-soft">
-          Raw dataset: {rawLabel || '—'} · Q-matrix: {fwLabel || '—'} · Students: {studentCount} · Benchmark: {benchmark}% · Mastery: {masteryThreshold}%
+          Raw dataset: {rawLabel || '—'} · Q-matrix: {fwLabel || '—'} · Students: {studentCount} · Mastery source: {masterySourceLabel} · Benchmark: {benchmark}% · Mastery: {masteryThreshold}%
         </p>
       </div>
 
@@ -142,9 +147,15 @@ export function PrintReport({
       {cdmResult && (
         <div className="print-section">
           <h2 className="font-serif text-xl font-medium">CDM DINA Summary</h2>
-          <p className="text-xs text-ink-soft">
-            Students fit: {cdmResult.studentsUsed.length} · Items: {cdmResult.itemsUsed.length} · Log-likelihood: {cdmResult.loglik.toFixed(1)} · Iterations: {cdmResult.iterations}
-          </p>
+          {cdmValidation.isValid ? (
+            <p className="text-xs text-ink-soft">
+              Current fit · Students fit: {cdmResult.studentsUsed.length} · Items: {cdmResult.itemsUsed.length} · Log-likelihood: {cdmResult.loglik.toFixed(1)} · Iterations: {cdmResult.iterations} · Rule: {cdmResult.rule}
+            </p>
+          ) : (
+            <p className="text-xs text-ink-soft">
+              {cdmValidation.summary}. {cdmValidation.detail} Prior estimates are omitted from current evidence.
+            </p>
+          )}
         </div>
       )}
 

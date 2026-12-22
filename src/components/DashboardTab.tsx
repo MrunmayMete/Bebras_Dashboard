@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
   CHART_COLORS,
@@ -70,7 +70,10 @@ interface DashboardTabProps {
   onOpenBreakdown: (dim: BreakdownDimension) => void;
   titleOverride?: string;
   subtitleOverride?: string;
+  visibleSections?: string[];
 }
+
+const SectionVisibilityContext = createContext<Set<string> | null>(null);
 
 function heatBg(val: number | null, min = 0, max = 100): React.CSSProperties | undefined {
   if (val === null || Number.isNaN(val)) return undefined;
@@ -113,6 +116,9 @@ function SectionCard({
   onToggle: (next: boolean) => void;
   children: React.ReactNode;
 }) {
+  const visibleSet = useContext(SectionVisibilityContext);
+  if (visibleSet && !visibleSet.has(sectionKey)) return null;
+
   const bandLabel =
     band === 'descriptive'
       ? 'text-accent'
@@ -198,7 +204,12 @@ export function DashboardTab({
   onOpenBreakdown,
   titleOverride,
   subtitleOverride,
+  visibleSections,
 }: DashboardTabProps) {
+  const visibleSectionSet = useMemo(
+    () => (visibleSections ? new Set(visibleSections) : null),
+    [visibleSections],
+  );
   const [slopeAgg, setSlopeAgg] = useState<'mean' | 'median'>('mean');
   const [selectedBand, setSelectedBand] = useState<number | null>(null);
   const [selectedDendroIds, setSelectedDendroIds] = useState<Set<string>>(new Set());
@@ -498,6 +509,7 @@ export function DashboardTab({
   };
 
   return (
+    <SectionVisibilityContext.Provider value={visibleSectionSet}>
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-hairline pb-4">
         <div>
@@ -1277,5 +1289,6 @@ export function DashboardTab({
       </SectionCard>
       </div>
     </div>
+    </SectionVisibilityContext.Provider>
   );
 }
