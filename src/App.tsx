@@ -37,7 +37,15 @@ import {
   triggerCsvDownload,
 } from './lib/parser';
 import { getActiveSkillMatrix, serializeFilterState } from './lib/cdm';
-import { computeCdmContextSignatures, validateCdmProvenance } from './lib/cdmProvenance';
+import {
+  appendExportMetadata,
+  assembleCdmContextSignatures,
+  buildCdmExportMetadata,
+  computeCohortSignature,
+  computeDatasetSignature,
+  computeQMatrixSignature,
+  validateCdmProvenance,
+} from './lib/cdmProvenance';
 import { getNavMeta, resolveWorkspaceTab, shouldShowFilterBar } from './lib/navigation';
 import { computeAllRecommendations, type RecommendationItem } from './lib/recommendations';
 import { createSampleDatasetBundle } from './lib/sampleData';
@@ -281,30 +289,53 @@ export default function App() {
 
   const currentFilterSnap = useMemo(() => serializeFilterState(filterState), [filterState]);
 
+  const datasetSignature = useMemo(
+    () =>
+      computeDatasetSignature(
+        activeRawEntry?.rows ?? null,
+        pipeline.rawHeader,
+        pipeline.roleCols,
+      ),
+    [activeRawEntry, pipeline.rawHeader, pipeline.roleCols],
+  );
+
+  const qMatrixSignature = useMemo(
+    () =>
+      computeQMatrixSignature(
+        pipeline.framework,
+        resolvedQ,
+        pipeline.identifiedQuestions,
+      ),
+    [pipeline.framework, resolvedQ, pipeline.identifiedQuestions],
+  );
+
+  const cohortSignature = useMemo(
+    () => computeCohortSignature(filteredStudents, pipeline.identifiedQuestions),
+    [filteredStudents, pipeline.identifiedQuestions],
+  );
+
   const cdmContext = useMemo(
     () =>
-      computeCdmContextSignatures({
-        rawRows: activeRawEntry?.rows ?? null,
-        rawHeader: pipeline.rawHeader,
-        roleCols: pipeline.roleCols,
+      assembleCdmContextSignatures({
+        datasetSignature,
         datasetLabel: activeRawEntry?.label ?? '',
-        framework: pipeline.framework,
-        resolvedQ,
+        qMatrixSignature,
         qMatrixLabel: resolvedQ ? resolvedQ.sourceLabel : activeFrameworkEntry?.label ?? '',
-        identifiedQuestions: pipeline.identifiedQuestions,
-        students: filteredStudents,
+        cohortSignature,
+        cohortSize: filteredStudents.length,
+        itemCount: pipeline.identifiedQuestions.length,
         filterSnapshot: currentFilterSnap,
         rule: thresholds.cdmBinarizeRule,
       }),
     [
+      datasetSignature,
       activeRawEntry,
-      pipeline.rawHeader,
-      pipeline.roleCols,
-      pipeline.framework,
+      qMatrixSignature,
       resolvedQ,
       activeFrameworkEntry,
-      pipeline.identifiedQuestions,
-      filteredStudents,
+      cohortSignature,
+      filteredStudents.length,
+      pipeline.identifiedQuestions.length,
       currentFilterSnap,
       thresholds.cdmBinarizeRule,
     ],
@@ -496,7 +527,11 @@ export default function App() {
       computeStudentTotalPercent(row, pipeline.identifiedQuestions)?.toFixed(2) ?? '',
       ...activeSkillMatrix[i].map((v) => (v !== null ? v.toFixed(2) : '')),
     ]);
-    triggerCsvDownload([header, ...rows], 'bebras_processed_dataset.csv');
+    const exportMeta: Record<string, string> = {
+      Mastery_Source: effectiveMasterySource,
+      ...buildCdmExportMetadata(cdmValidation, validCdmResult?.provenance),
+    };
+    triggerCsvDownload(appendExportMetadata([header, ...rows], exportMeta), 'bebras_processed_dataset.csv');
   };
 
   const triggerPrintFull = () => {
@@ -766,6 +801,7 @@ export default function App() {
                 skillMatrix={activeSkillMatrix}
                 identifiedQuestions={pipeline.identifiedQuestions}
                 masteryThreshold={thresholds.masteryThreshold}
+                benchmark={thresholds.benchmark}
                 masterySource={masterySource}
                 cdmResult={cdmResult}
                 cdmValidation={cdmValidation}

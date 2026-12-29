@@ -14,6 +14,7 @@ export interface DataTableProps {
   pageSize?: number;
   title?: string;
   compact?: boolean;
+  exportMetadata?: Record<string, string>;
 }
 
 export function DataTable({
@@ -28,6 +29,7 @@ export function DataTable({
   pageSize = 250,
   title,
   compact = false,
+  exportMetadata,
 }: DataTableProps) {
   const [sortCol, setSortCol] = useState<number | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -97,7 +99,14 @@ export function DataTable({
   };
 
   const handleDownload = () => {
-    const out = [headers, ...indexedFiltered.map((x) => x.row)];
+    const metaEntries = exportMetadata ? Object.entries(exportMetadata) : [];
+    const out =
+      metaEntries.length > 0
+        ? [
+            [...headers, ...metaEntries.map(([k]) => k)],
+            ...indexedFiltered.map((x) => [...x.row, ...metaEntries.map(([, v]) => v)]),
+          ]
+        : [headers, ...indexedFiltered.map((x) => x.row)];
     triggerCsvDownload(out, filename || 'table_export.csv');
   };
 

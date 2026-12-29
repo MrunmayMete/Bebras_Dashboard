@@ -10,6 +10,9 @@ interface AiInsightBlockProps {
   insight: GeneratedInsight | undefined;
   onSaveInsight: (sectionKey: string, insight: GeneratedInsight) => void;
   getData: () => SectionInsightData;
+  disabled?: boolean;
+  disabledReason?: string;
+  historicalWarning?: string;
 }
 
 function resolveInsightsEndpoint(): string {
@@ -35,11 +38,15 @@ export function AiInsightBlock({
   insight,
   onSaveInsight,
   getData,
+  disabled = false,
+  disabledReason,
+  historicalWarning,
 }: AiInsightBlockProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleGenerate = async () => {
+    if (disabled) return;
     setLoading(true);
     setError(null);
     try {
@@ -94,8 +101,9 @@ export function AiInsightBlock({
         <button
           type="button"
           onClick={handleGenerate}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded border border-accent bg-panel px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent hover:text-white disabled:opacity-60"
+          disabled={loading || disabled}
+          title={disabled ? disabledReason : undefined}
+          className="inline-flex items-center gap-1.5 rounded border border-accent bg-panel px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -106,6 +114,13 @@ export function AiInsightBlock({
         </button>
       </div>
 
+      {disabled && disabledReason && (
+        <div className="mt-2 flex items-start gap-2 rounded border border-amber/40 bg-amber-soft/30 p-2.5 text-xs text-ink">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber" aria-hidden="true" />
+          <span>{disabledReason}</span>
+        </div>
+      )}
+
       {error && (
         <div className="mt-2 flex items-start gap-2 rounded border border-rust/30 bg-rust-soft p-2.5 text-xs text-rust">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -115,6 +130,9 @@ export function AiInsightBlock({
 
       {insight && !error && (
         <div className="mt-2.5 space-y-2 border-t border-hairline pt-2.5 text-[13px] leading-relaxed text-ink">
+          {historicalWarning && (
+            <p className="text-xs font-medium text-amber">{historicalWarning}</p>
+          )}
           <p className="whitespace-pre-wrap">
             {insight.segments.map((seg, i) =>
               seg.unverified ? (

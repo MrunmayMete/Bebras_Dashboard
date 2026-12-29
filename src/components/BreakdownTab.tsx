@@ -397,9 +397,12 @@ export function BreakdownTab({
               />
             </section>
             <section className="rounded border border-hairline bg-panel p-5">
-              <h2 className="mb-3 font-serif text-lg font-medium text-ink">
+              <h2 className="mb-1 font-serif text-lg font-medium text-ink">
                 8-skill overlay by {activeDimResult.columnLabel}
               </h2>
+              <p className="mb-3 text-[11px] text-ink-soft">
+                Mean {masterySource === 'cdm' ? 'DINA posterior probability %' : 'observed skill score %'} per group.
+              </p>
               {radarGroups.length > 0 ? (
                 <RadarChartSvg
                   series={radarGroups.map((g, idx) => ({
@@ -506,9 +509,12 @@ export function BreakdownTab({
               />
             </section>
             <section className="rounded border border-hairline bg-panel p-5">
-              <h2 className="mb-3 font-serif text-lg font-medium text-ink">
+              <h2 className="mb-1 font-serif text-lg font-medium text-ink">
                 8-skill profile comparison{activeDimResult.groups.length > 4 ? ' (top 4 groups)' : ''}
               </h2>
+              <p className="mb-3 text-[11px] text-ink-soft">
+                Mean {masterySource === 'cdm' ? 'DINA posterior probability %' : 'observed skill score %'} per group.
+              </p>
               <RadarChartSvg
                 series={radarGroups.map((g, idx) => ({
                   label: g.name,

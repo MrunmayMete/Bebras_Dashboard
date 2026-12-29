@@ -21,7 +21,10 @@ import {
   cdmResolveDisputedByResponseData,
 } from '../lib/cdm';
 import {
+  buildCdmExportMetadata,
   buildCdmProvenance,
+  canGenerateCdmInsight,
+  prepareCdmStudentExport,
   type CdmContextSignatures,
   type CdmValidationResult,
 } from '../lib/cdmProvenance';
@@ -87,6 +90,13 @@ export function CdmTab({
 
   const isStale = cdmValidation.status === 'stale';
   const isUnavailable = cdmValidation.status === 'unavailable';
+  const isCurrentCdm = cdmValidation.isValid && cdmResult !== null;
+  const canGenerateInsight = canGenerateCdmInsight(cdmResult, cdmValidation);
+  const cdmExportMetadata = useMemo(
+    () => buildCdmExportMetadata(cdmValidation, cdmResult?.provenance),
+    [cdmValidation, cdmResult?.provenance],
+  );
+  const staleActionReason = `${cdmValidation.summary}. Re-run DINA against the current dataset, Q-matrix, cohort, filters, and binarization rule before exporting or generating insights.`;
 
   const agreementGrid = useMemo(() => {
     if (frameworkCandidates.length < 2 || rawHeader.length === 0) return null;
@@ -190,21 +200,33 @@ export function CdmTab({
   }, [cdmResult, masteryThreshold]);
 
   const getCdmInsightData = (): SectionInsightData => ({
-    stats: cdmResult
+    stats:
+      isCurrentCdm && cdmResult
+        ? [
+            { label: 'Students fit', value: String(cdmResult.studentsUsed.length) },
+            { label: 'Items', value: String(cdmResult.itemsUsed.length) },
+            { label: 'Log-likelihood', value: cdmResult.loglik.toFixed(1) },
+            { label: 'Iterations', value: String(cdmResult.iterations) },
+          ]
+        : [],
+    tables: isCurrentCdm
       ? [
-          { label: 'Students fit', value: String(cdmResult.studentsUsed.length) },
-          { label: 'Items', value: String(cdmResult.itemsUsed.length) },
-          { label: 'Log-likelihood', value: cdmResult.loglik.toFixed(1) },
-          { label: 'Iterations', value: String(cdmResult.iterations) },
+          {
+            headers: ['Skill', 'Mean Mastery %', `% >= ${masteryThreshold}%`],
+            rows: popMastery.map((p) => [p.name, `${p.meanProb.toFixed(1)}%`, `${p.pctMastered.toFixed(1)}%`]),
+          },
         ]
       : [],
-    tables: [
-      {
-        headers: ['Skill', 'Mean Mastery %', `% >= ${masteryThreshold}%`],
-        rows: popMastery.map((p) => [p.name, `${p.meanProb.toFixed(1)}%`, `${p.pctMastered.toFixed(1)}%`]),
-      },
-    ],
-    notes: [`Binarization rule: ${rule}`],
+    notes:
+      isCurrentCdm && cdmResult?.provenance
+        ? [
+            `Provenance status: ${cdmValidation.status}`,
+            `Model: ${cdmResult.provenance.modelType}`,
+            `Dataset: ${cdmResult.provenance.datasetLabel}`,
+            `Q-matrix: ${cdmResult.provenance.qMatrixLabel}`,
+            `Binarization rule: ${cdmResult.provenance.rule}`,
+          ]
+        : [`Provenance status: ${cdmValidation.status}`],
   });
 
   const getCompareQInsightData = (): SectionInsightData => ({
@@ -356,27 +378,47 @@ export function CdmTab({
 
               <section className="rounded border border-hairline bg-panel p-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-serif text-lg font-medium text-ink">Population skill mastery</h2>
+                  <div>
+                    <h2 className="font-serif text-lg font-medium text-ink">
+                      Population skill mastery
+                      {(isStale || isUnavailable) && (
+                        <span className="ml-2 font-mono text-[11px] font-normal uppercase tracking-wider text-amber">
+                          Historical inspection only
+                        </span>
+                      )}
+                    </h2>
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      triggerCsvDownload(
+                    disabled={!isCurrentCdm}
+                    title={!isCurrentCdm ? staleActionReason : 'Download CDM student mastery CSV with provenance metadata'}
+                    onClick={() => {
+                      const prepared = prepareCdmStudentExport(cdmResult, cdmValidation, (r) =>
                         cdmBuildStudentExportRows(
-                          cdmResult.itemsUsed,
-                          cdmResult.studentsUsed,
-                          cdmResult.marginals,
+                          r.itemsUsed,
+                          r.studentsUsed,
+                          r.marginals,
                           usernameCol,
                           masteryThreshold,
                         ),
-                        'cdm_student_mastery.csv',
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:border-accent hover:text-accent"
+                      );
+                      if (!prepared.allowed) {
+                        setCdmError(prepared.reason);
+                        return;
+                      }
+                      triggerCsvDownload(prepared.rows, 'cdm_student_mastery.csv');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     Export student mastery CSV
                   </button>
                 </div>
+                {!isCurrentCdm && (
+                  <p className="mb-3 text-xs text-ink-soft">
+                    CSV exports and AI insights are disabled while this fit is {cdmValidation.status}. Re-run DINA to refresh current outputs.
+                  </p>
+                )}
                 <SimpleBarChartSvg
                   items={popMastery.map((p) => ({ label: p.name, value: p.meanProb }))}
                   ariaLabel="CDM population mastery probabilities"
@@ -388,11 +430,30 @@ export function CdmTab({
                   insight={insights.cdm}
                   onSaveInsight={onSaveInsight}
                   getData={getCdmInsightData}
+                  disabled={!canGenerateInsight}
+                  disabledReason={!canGenerateInsight ? staleActionReason : undefined}
+                  historicalWarning={
+                    !canGenerateInsight
+                      ? 'Historical AI summary from a previous CDM fit — not active as current analytical evidence.'
+                      : undefined
+                  }
                 />
               </section>
 
               <section className="rounded border border-hairline bg-panel p-5">
-                <h2 className="mb-3 font-serif text-lg font-medium text-ink">Item quality parameters (slip, guess, IDI)</h2>
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-serif text-lg font-medium text-ink">
+                    Item quality parameters (slip, guess, IDI)
+                    {(isStale || isUnavailable) && (
+                      <span className="ml-2 font-mono text-[11px] font-normal uppercase tracking-wider text-amber">
+                        Historical inspection only
+                      </span>
+                    )}
+                  </h2>
+                  {!isCurrentCdm && (
+                    <span className="text-xs text-ink-soft">CSV export disabled ({cdmValidation.status})</span>
+                  )}
+                </div>
                 <DataTable
                   compact
                   headers={['Question', 'Tier', 'Slip (s)', 'Guess (g)', 'IDI (1 - s - g)', 'Flag']}
@@ -403,12 +464,25 @@ export function CdmTab({
                     const flag = idi < 0.2 ? 'Low discrim' : s > 0.35 ? 'High slip' : g > 0.35 ? 'High guess' : 'OK';
                     return [q.name, q.tier ?? '—', s.toFixed(3), g.toFixed(3), idi.toFixed(3), flag];
                   })}
-                  filename="cdm_item_parameters.csv"
+                  filename={isCurrentCdm ? 'cdm_item_parameters.csv' : undefined}
+                  exportMetadata={isCurrentCdm ? cdmExportMetadata : undefined}
                 />
               </section>
 
               <section className="rounded border border-hairline bg-panel p-5">
-                <h2 className="mb-3 font-serif text-lg font-medium text-ink">Per-student mastery probabilities</h2>
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-serif text-lg font-medium text-ink">
+                    Per-student mastery probabilities
+                    {(isStale || isUnavailable) && (
+                      <span className="ml-2 font-mono text-[11px] font-normal uppercase tracking-wider text-amber">
+                        Historical inspection only
+                      </span>
+                    )}
+                  </h2>
+                  {!isCurrentCdm && (
+                    <span className="text-xs text-ink-soft">CSV export disabled ({cdmValidation.status})</span>
+                  )}
+                </div>
                 <DataTable
                   compact
                   headers={['Username', ...SKILLS.map((s) => s.split(' ')[0])]}
@@ -416,7 +490,8 @@ export function CdmTab({
                     usernameCol >= 0 ? String(row[usernameCol] ?? '').trim() || '(blank)' : `Row ${i + 1}`,
                     ...cdmResult.marginals[i].map((p) => `${(p * 100).toFixed(1)}%`),
                   ])}
-                  filename="cdm_student_table.csv"
+                  filename={isCurrentCdm ? 'cdm_student_table.csv' : undefined}
+                  exportMetadata={isCurrentCdm ? cdmExportMetadata : undefined}
                 />
               </section>
             </>

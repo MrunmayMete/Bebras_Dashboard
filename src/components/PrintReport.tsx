@@ -132,14 +132,25 @@ export function PrintReport({
         <div className="print-section print-page-break">
           <h2 className="font-serif text-xl font-medium">Generated AI Section Summaries</h2>
           <div className="mt-3 space-y-3">
-            {Object.entries(insights).map(([key, ins]) => (
-              <div key={key} className="border border-hairline p-3">
-                <div className="text-xs font-semibold">
-                  {ins.title} ({ins.category})
+            {Object.entries(insights).map(([key, ins]) =>
+              key === 'cdm' && !cdmValidation.isValid ? (
+                <div key={key} className="border border-hairline p-3">
+                  <div className="text-xs font-semibold">
+                    {ins.title} ({ins.category}) — Omitted from current evidence
+                  </div>
+                  <p className="mt-1 text-xs text-ink-soft">
+                    {cdmValidation.summary}. Prior CDM AI summary is excluded until DINA is re-run against the current inputs.
+                  </p>
                 </div>
-                <p className="mt-1 text-xs leading-relaxed">{ins.text}</p>
-              </div>
-            ))}
+              ) : (
+                <div key={key} className="border border-hairline p-3">
+                  <div className="text-xs font-semibold">
+                    {ins.title} ({ins.category})
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed">{ins.text}</p>
+                </div>
+              ),
+            )}
           </div>
         </div>
       )}

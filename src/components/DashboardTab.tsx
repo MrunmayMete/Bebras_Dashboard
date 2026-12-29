@@ -5,7 +5,6 @@ import {
   DECILE_LABELS,
   SKILLS,
   TIER_ORDER,
-  type DendrogramNode,
   type GeneratedInsight,
   type MatchedQuestion,
   type RoleColumns,
@@ -19,28 +18,29 @@ import {
   abilityBandIndex,
   computeStudentTotalPercent,
   decileBinIndex,
-  schoolLabel,
 } from '../lib/parser';
 import {
-  annotateDendrogramNode,
-  computeManualClusters,
   mean,
   median,
   mode,
   stdDev,
 } from '../lib/stats';
 import {
-  buildSchoolDendrogram,
   computeClusterGroups,
   computeOutperformingMiddleSchools,
   computeQuestionDiscrimination,
   computeSchoolAggregates,
   computeSkillCorrelations,
 } from '../lib/recommendations';
+import {
+  computeSkillMasteryInsights,
+  computeSkillTransitionNetwork,
+  computeStudentSupportAnalysis,
+  getMasterySourceLabel,
+} from '../lib/skillInsights';
 import { DataTable } from './DataTable';
 import {
   BulletChartSvg,
-  DendrogramSvg,
   NetworkGraphSvg,
   PieChartSvg,
   RadarChartSvg,
@@ -212,7 +212,7 @@ export function DashboardTab({
   );
   const [slopeAgg, setSlopeAgg] = useState<'mean' | 'median'>('mean');
   const [selectedBand, setSelectedBand] = useState<number | null>(null);
-  const [selectedDendroIds, setSelectedDendroIds] = useState<Set<string>>(new Set());
+  const [skillWebMode, setSkillWebMode] = useState<'masteryPct' | 'mean'>('masteryPct');
 
   const stats = useMemo(() => {
     const skillMeans = SKILLS.map((_, j) => {
@@ -281,39 +281,33 @@ export function DashboardTab({
       breadth[countM].push(tp);
     });
 
-    // Students needing support
-    const supportRoster = students
-      .map((row, i) => {
-        const vals = (skillMatrix[i] ?? []).filter((v): v is number => v !== null && v !== undefined);
-        const avg = vals.length ? mean(vals) : null;
-        const belowSkills = (skillMatrix[i] ?? [])
-          .map((v, j) => (v !== null && v !== undefined && v < thresholds.benchmark ? SKILLS[j] : null))
-          .filter((s): s is (typeof SKILLS)[number] => s !== null);
-        return {
-          username: roleCols.username >= 0 ? String(row[roleCols.username] ?? '').trim() || '(blank)' : `Student ${i + 1}`,
-          school: schoolLabel(row, roleCols.school),
-          std: roleCols.standard >= 0 ? String(row[roleCols.standard] ?? '').trim() || '#NA' : '—',
-          avg,
-          totalPct: totalPcts[i],
-          belowCount: belowSkills.length,
-          belowSkills,
-        };
-      })
-      .filter((s) => s.avg !== null && (s.avg < thresholds.benchmark || s.belowCount >= 2))
-      .sort((a, b) => (a.avg ?? 0) - (b.avg ?? 0));
+    // Skill-wise mastery insights (strictly against masteryThreshold)
+    const masteryInsights = computeSkillMasteryInsights(
+      skillMatrix,
+      thresholds.masteryThreshold,
+      masterySource,
+    );
 
-    // Clustering
+    // Cross-sectional conditional mastery transition network (TNA)
+    const transitionNet = computeSkillTransitionNetwork(
+      skillMatrix,
+      thresholds.masteryThreshold,
+    );
+
+    // Students needing support (explicit low skills vs masteryThreshold + missing tracking)
+    const supportAnalysis = computeStudentSupportAnalysis(
+      students,
+      roleCols,
+      skillMatrix,
+      totalPcts,
+      thresholds.masteryThreshold,
+      thresholds.benchmark,
+      masterySource,
+    );
+    const supportRoster = supportAnalysis.roster;
+
+    // Clustering (automatic agglomerative clustering — tree UI removed)
     const { groups: autoClusters } = computeClusterGroups(schools, thresholds);
-    const dendrogramRoot = buildSchoolDendrogram(schools, thresholds.schoolClusterMetric, thresholds.masteryThreshold);
-    if (dendrogramRoot) {
-      const skillMap: Record<string, (number | null)[]> = {};
-      const cntMap: Record<string, number> = {};
-      schools.forEach((s) => {
-        skillMap[s.name] = s.skillMeans;
-        cntMap[s.name] = s.count;
-      });
-      annotateDendrogramNode(dendrogramRoot, skillMap, cntMap);
-    }
 
     // 10-band progression
     const bandBuckets = Array.from({ length: 10 }, () => [] as number[]);
@@ -348,13 +342,15 @@ export function DashboardTab({
       achMap,
       tierMeans,
       breadth,
+      masteryInsights,
+      transitionNet,
+      supportAnalysis,
       supportRoster,
       autoClusters,
-      dendrogramRoot,
       bandBuckets,
       bandSkillBuckets,
     };
-  }, [students, roleCols, skillMatrix, tierPercents, identifiedQuestions, thresholds]);
+  }, [students, roleCols, skillMatrix, tierPercents, identifiedQuestions, thresholds, masterySource]);
 
   if (students.length === 0 || identifiedQuestions.length === 0) {
     return (
@@ -382,21 +378,8 @@ export function DashboardTab({
   const totalModePct = mode(stats.validTotalPcts) ?? 0;
   const totalSdPct = stdDev(stats.validTotalPcts);
 
-  const toggleDendroNode = (id: string) => {
-    setSelectedDendroIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const activeClusters =
-    thresholds.schoolClusterMode === 'manual' && selectedDendroIds.size > 0
-      ? computeManualClusters(stats.dendrogramRoot as DendrogramNode | null, selectedDendroIds).map((names) =>
-          stats.schools.filter((s) => names.includes(s.name)),
-        )
-      : stats.autoClusters;
+  const activeClusters = stats.autoClusters;
+  const activeSourceLabel = getMasterySourceLabel(masterySource);
 
   const slopeBands = stats.bandBuckets.map((arr, i) => ({
     label: `${i * 10}–${i === 9 ? 100 : i * 10 + 9}`,
@@ -437,43 +420,63 @@ export function DashboardTab({
     if (key === 'skills') {
       return {
         stats: [
-          { label: 'Strongest skill', value: `${strongest.name} (${strongest.mean.toFixed(1)}%)` },
-          { label: 'Weakest skill', value: `${weakest.name} (${weakest.mean.toFixed(1)}%)` },
+          { label: 'Highest mean skill', value: `${strongest.name} (${strongest.mean.toFixed(1)}%)` },
+          { label: 'Lowest mean skill', value: `${weakest.name} (${weakest.mean.toFixed(1)}%)` },
+          { label: 'Mastery threshold', value: `${thresholds.masteryThreshold}%` },
+          { label: 'Source', value: activeSourceLabel },
         ],
         tables: [
           {
-            headers: ['Skill', 'Mean %', 'Median %', 'Mastery %'],
+            headers: ['Skill', 'Mean %', 'Median %', `% ≥${thresholds.masteryThreshold}%`],
             rows: stats.rankedSkills.map((s) => [s.name, `${s.mean.toFixed(1)}%`, `${s.median.toFixed(1)}%`, `${s.masteryPct.toFixed(1)}%`]),
           },
         ],
-        notes: [],
+        notes: [`Skill web view: ${skillWebMode === 'masteryPct' ? `% meeting mastery threshold (≥${thresholds.masteryThreshold}%)` : `mean ${activeSourceLabel}`}.`],
       };
     }
     if (key === 'mastery') {
       return {
-        stats: [{ label: 'Mastery threshold', value: `${thresholds.masteryThreshold}%` }],
+        stats: [
+          { label: 'Mastery threshold', value: `${thresholds.masteryThreshold}%` },
+          { label: 'Source', value: activeSourceLabel },
+        ],
         tables: [
           {
-            headers: ['Skill', 'Mean %', '% Mastered'],
-            rows: stats.skillStats.map((s) => [s.name, `${s.mean.toFixed(1)}%`, `${s.masteryPct.toFixed(1)}%`]),
+            headers: ['Skill', 'Observed', `% ≥${thresholds.masteryThreshold}%`, `% <${thresholds.masteryThreshold}%`, 'Status'],
+            rows: stats.masteryInsights.map((s) => [
+              s.skill,
+              String(s.observedCount),
+              s.metPct !== null ? `${s.metPct.toFixed(1)}%` : '—',
+              s.belowPct !== null ? `${s.belowPct.toFixed(1)}%` : '—',
+              s.status,
+            ]),
           },
         ],
-        notes: [],
+        notes: ['Percentages exclude missing skill observations.'],
       };
     }
     if (key === 'support') {
       return {
         stats: [
-          { label: 'Benchmark', value: `${thresholds.benchmark}%` },
+          { label: 'Mastery threshold (low skills)', value: `${thresholds.masteryThreshold}%` },
+          { label: 'Support benchmark (overall mean)', value: `${thresholds.benchmark}%` },
           { label: 'Students flagged', value: String(stats.supportRoster.length) },
+          { label: 'Source', value: stats.supportAnalysis.sourceLabel },
         ],
         tables: [
           {
-            headers: ['Username', 'School', 'Mean %'],
-            rows: stats.supportRoster.slice(0, 10).map((s) => [s.username, s.school, `${(s.avg ?? 0).toFixed(1)}%`]),
+            headers: ['Username', 'School', 'Mean %', `Skills <${thresholds.masteryThreshold}%`],
+            rows: stats.supportRoster.slice(0, 10).map((s) => [
+              s.username,
+              s.school,
+              s.overallSkillMean !== null ? `${s.overallSkillMean.toFixed(1)}%` : '—',
+              s.lowSkills.length > 0
+                ? s.lowSkills.map((l) => `${l.skill} (${l.value.toFixed(0)}%)`).join('; ')
+                : 'None',
+            ]),
           },
         ],
-        notes: [],
+        notes: ['Missing skill observations are tracked separately and never counted as low skills.'],
       };
     }
     if (key === 'schools') {
@@ -650,25 +653,74 @@ export function DashboardTab({
         open={openSections.skills ?? false}
         onToggle={(next) => onToggleSection('skills', next)}
       >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="inline-flex rounded border border-hairline bg-canvas">
+            <button
+              type="button"
+              onClick={() => setSkillWebMode('masteryPct')}
+              aria-pressed={skillWebMode === 'masteryPct'}
+              className={`px-3 py-1 font-medium ${skillWebMode === 'masteryPct' ? 'bg-accent text-white' : 'text-ink-soft hover:text-ink'}`}
+            >
+              % meeting ≥{thresholds.masteryThreshold}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setSkillWebMode('mean')}
+              aria-pressed={skillWebMode === 'mean'}
+              className={`px-3 py-1 font-medium ${skillWebMode === 'mean' ? 'bg-accent text-white' : 'text-ink-soft hover:text-ink'}`}
+            >
+              Mean {masterySource === 'cdm' ? 'DINA posterior %' : 'score %'}
+            </button>
+          </div>
+          <label className="flex items-center gap-2 text-ink-soft">
+            <span>Mastery cutoff:</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              aria-label="Skill web mastery threshold percentage"
+              value={thresholds.masteryThreshold}
+              onChange={(e) =>
+                onUpdateThresholds({ masteryThreshold: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })
+              }
+              className="w-16 rounded border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-ink"
+            />
+            <span>%</span>
+          </label>
+        </div>
         <div className="grid gap-6 xl:grid-cols-[minmax(280px,0.95fr)_minmax(420px,1.25fr)]">
-          <RadarChartSvg
-            series={[
-              {
-                label: masterySource === 'cdm' ? 'CDM Mastery %' : 'Cohort Mean %',
-                values: stats.skillMeans,
-                color: 'var(--color-accent)',
-              },
-            ]}
-          />
+          <div>
+            <RadarChartSvg
+              series={[
+                {
+                  label:
+                    skillWebMode === 'masteryPct'
+                      ? `% of students ≥${thresholds.masteryThreshold}% (${activeSourceLabel})`
+                      : `Mean ${activeSourceLabel} %`,
+                  values:
+                    skillWebMode === 'masteryPct'
+                      ? stats.masteryInsights.map((s) => s.metPct)
+                      : stats.skillMeans,
+                  color: 'var(--color-accent)',
+                },
+              ]}
+            />
+            <p className="mt-2 text-center text-[11px] text-ink-soft">
+              {skillWebMode === 'masteryPct'
+                ? `Plots the share of observed students meeting the ${thresholds.masteryThreshold}% mastery threshold — distinct from average score.`
+                : `Plots the average ${activeSourceLabel} per skill — distinct from the % of students meeting the mastery threshold.`}
+            </p>
+          </div>
           <DataTable
             compact
-            headers={['#', 'Skill', 'Mean', 'Med', 'SD', `<${thresholds.benchmark}%`]}
+            headers={['#', 'Skill', 'Mean', 'Med', 'SD', `≥${thresholds.masteryThreshold}%`, `<${thresholds.benchmark}% bench`]}
             rows={stats.rankedSkills.map((s, i) => [
               i + 1,
               s.name,
               `${s.mean.toFixed(1)}%`,
               `${s.median.toFixed(1)}%`,
               s.sd.toFixed(1),
+              `${s.masteryPct.toFixed(1)}%`,
               `${s.belowPct.toFixed(0)}%`,
             ])}
             filename="skill_rankings.csv"
@@ -860,6 +912,9 @@ export function DashboardTab({
             onChange={(e) => onUpdateThresholds({ masteryThreshold: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
             className="w-20 rounded border border-hairline bg-canvas px-2 py-1 font-mono text-ink"
           />
+          <span className="text-[11px] text-ink-soft">
+            Decision cutoff classifying each student&apos;s {activeSourceLabel} per skill. Updates percentages, insights, TNA, and student low-skill lists.
+          </span>
         </div>
         <BulletChartSvg
           rows={stats.skillStats.map((s) => ({
@@ -868,6 +923,26 @@ export function DashboardTab({
             masteryPct: s.masteryPct,
           }))}
           threshold={thresholds.masteryThreshold}
+        />
+        <p className="mt-1 mb-5 text-[11px] text-ink-soft">
+          Bar = cohort mean {activeSourceLabel} % · Vertical line = {thresholds.masteryThreshold}% mastery threshold · Right label <span className="font-mono">% M</span> = % of observed students at or above {thresholds.masteryThreshold}%.
+        </p>
+
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-soft">
+          Skill-wise mastery insights ({activeSourceLabel} vs {thresholds.masteryThreshold}%)
+        </h3>
+        <DataTable
+          compact
+          headers={['Skill', 'Obs / Miss', `≥${thresholds.masteryThreshold}%`, `<${thresholds.masteryThreshold}%`, 'Status', 'Interpretation']}
+          rows={stats.masteryInsights.map((m) => [
+            m.skill,
+            `${m.observedCount} / ${m.missingCount}`,
+            m.metPct !== null ? `${m.metPct.toFixed(1)}%` : '—',
+            m.belowPct !== null ? `${m.belowPct.toFixed(1)}%` : '—',
+            m.status,
+            m.insightSentence,
+          ])}
+          filename="skill_mastery_insights.csv"
         />
         <AiInsightBlock
           sectionKey="mastery"
@@ -908,10 +983,10 @@ export function DashboardTab({
             />
           </div>
           <div>
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-semibold uppercase tracking-wider text-ink-soft">Skill network graph</span>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold uppercase tracking-wider text-ink-soft">Skill correlation network graph</span>
               <label className="flex items-center gap-1.5 text-ink-soft">
-                r ≥
+                |r| ≥
                 <input
                   type="number"
                   min={0.1}
@@ -925,6 +1000,9 @@ export function DashboardTab({
                 />
               </label>
             </div>
+            <p className="mb-2 text-[11px] text-ink-soft">
+              Statistical cutoff: only undirected pairs with |r| at or above {thresholds.skillClusterThreshold.toFixed(2)} are drawn.
+            </p>
             <NetworkGraphSvg
               nodes={[...SKILLS]}
               edges={SKILLS.flatMap((_, i) =>
@@ -938,6 +1016,69 @@ export function DashboardTab({
                   })
                   .filter((e): e is { a: number; b: number; weight: number } => e !== null),
               )}
+            />
+          </div>
+        </div>
+
+        {/* Cross-sectional Skill Transition Network Analysis (TNA) */}
+        <div className="mt-6 border-t border-hairline pt-5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
+              Skill Transition Network Analysis (TNA) · Conditional co-mastery at ≥{thresholds.masteryThreshold}%
+            </h3>
+            <span className="font-mono text-[11px] text-ink-soft">
+              Min source n = {stats.transitionNet.minSupport}
+            </span>
+          </div>
+          <p className="mb-3 rounded border border-hairline bg-canvas px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
+            <span className="font-semibold text-ink">How to read:</span> Each cell shows the conditional probability{' '}
+            <span className="font-mono text-ink">P(B ≥ {thresholds.masteryThreshold}% | A ≥ {thresholds.masteryThreshold}%)</span>{' '}
+            = <span className="font-mono">n(A &amp; B met) / n(A met)</span> among students observed on both skills.
+            This is <span className="font-medium text-ink">distinct from marginal mastery probability</span>{' '}
+            <span className="font-mono">P(A ≥ {thresholds.masteryThreshold}%)</span>, which measures a single skill across the cohort.
+            Because Bebras data is cross-sectional (single sitting), these values represent conditional co-mastery rather than temporal progression.
+          </p>
+
+          <DataTable
+            compact
+            headers={['From A \\ To B', ...SKILLS.map((s) => s.split(' ')[0])]}
+            rows={SKILLS.map((fromName, a) => [
+              fromName,
+              ...SKILLS.map((__, b) => {
+                if (a === b) return '—';
+                const e = stats.transitionNet.matrix[a][b];
+                if (!e) return '—';
+                if (e.status === 'no_source_mastery') return 'undef (0)';
+                if (e.status === 'insufficient_data') return `low n (${e.bothMet}/${e.sourceMet})`;
+                if (e.status === 'zero_transitions') return `0% (0/${e.sourceMet})`;
+                return `${((e.probability ?? 0) * 100).toFixed(0)}% (${e.bothMet}/${e.sourceMet})`;
+              }),
+            ])}
+            cellStyle={(_, cIdx, val) => {
+              if (cIdx === 0 || val === '—' || val.startsWith('undef') || val.startsWith('low')) return undefined;
+              const pct = parseFloat(val);
+              if (Number.isNaN(pct)) return undefined;
+              return corrBg((pct - 50) / 50);
+            }}
+            filename="skill_transition_matrix.csv"
+          />
+
+          <div className="mt-4">
+            <DataTable
+              compact
+              headers={['Skill', 'Marginal P(met)', 'Strongest Outgoing P(B|A)', 'Strongest Incoming P(A|B)', 'Data-driven insight']}
+              rows={stats.transitionNet.perSkill.map((row) => [
+                row.skill,
+                row.marginalPct !== null ? `${row.marginalPct.toFixed(1)}% (${row.metCount}/${row.observedCount})` : '—',
+                row.strongestOutgoing
+                  ? `${((row.strongestOutgoing.probability ?? 0) * 100).toFixed(1)}% → ${row.strongestOutgoing.toSkill.split(' ')[0]} (${row.strongestOutgoing.bothMet}/${row.strongestOutgoing.sourceMet})`
+                  : 'n/a',
+                row.strongestIncoming
+                  ? `${((row.strongestIncoming.probability ?? 0) * 100).toFixed(1)}% ← ${row.strongestIncoming.fromSkill.split(' ')[0]} (${row.strongestIncoming.bothMet}/${row.strongestIncoming.sourceMet})`
+                  : 'n/a',
+                row.insightSentence,
+              ])}
+              filename="skill_transition_insights.csv"
             />
           </div>
         </div>
@@ -993,14 +1134,14 @@ export function DashboardTab({
         title="Cluster analysis"
         metric={String(activeClusters.length)}
         metricLabel={`cluster${activeClusters.length === 1 ? '' : 's'}`}
-        headline={`${thresholds.schoolClusterMetric} distance (${thresholds.schoolClusterMode} mode)`}
+        headline={`${thresholds.schoolClusterMetric} distance (auto clustering)`}
         band="diagnostic"
         open={openSections.clusters ?? false}
         onToggle={(next) => onToggleSection('clusters', next)}
       >
         <div className="mb-4 flex flex-wrap items-center gap-3 text-xs">
           <label className="flex items-center gap-1.5 text-ink">
-            Metric
+            Distance metric
             <select
               value={thresholds.schoolClusterMetric}
               onChange={(e) => onUpdateThresholds({ schoolClusterMetric: e.target.value as SchoolClusterMetric })}
@@ -1011,62 +1152,21 @@ export function DashboardTab({
               <option value="hamming">Hamming (mastery binary)</option>
             </select>
           </label>
-          <div className="inline-flex rounded border border-hairline bg-canvas">
-            <button
-              type="button"
-              onClick={() => onUpdateThresholds({ schoolClusterMode: 'auto' })}
-              className={`px-2.5 py-1 ${thresholds.schoolClusterMode === 'auto' ? 'bg-accent text-white' : 'text-ink-soft'}`}
-            >
-              Auto
-            </button>
-            <button
-              type="button"
-              onClick={() => onUpdateThresholds({ schoolClusterMode: 'manual' })}
-              className={`px-2.5 py-1 ${thresholds.schoolClusterMode === 'manual' ? 'bg-accent text-white' : 'text-ink-soft'}`}
-            >
-              Manual tree select
-            </button>
-          </div>
-          {thresholds.schoolClusterMode === 'manual' && selectedDendroIds.size > 0 && (
-            <button
-              type="button"
-              onClick={() => setSelectedDendroIds(new Set())}
-              className="text-accent underline"
-            >
-              Clear selection ({selectedDendroIds.size})
-            </button>
-          )}
+          <span className="text-[11px] text-ink-soft">
+            Groups schools with similar 8-skill mean profiles. Hamming binarizes school means using the {thresholds.masteryThreshold}% mastery threshold.
+          </span>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded border border-hairline bg-canvas p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-soft">
-              Hierarchical dendrogram (click nodes to select)
-            </h3>
-            <DendrogramSvg
-              root={stats.dendrogramRoot}
-              selectedIds={selectedDendroIds}
-              onToggleNode={(id) => {
-                if (thresholds.schoolClusterMode !== 'manual') {
-                  onUpdateThresholds({ schoolClusterMode: 'manual' });
-                }
-                toggleDendroNode(id);
-              }}
-            />
-          </div>
-          <div>
-            <DataTable
-              headers={['Cluster', 'Schools', 'Students', 'Mean %']}
-              rows={activeClusters.map((group, idx) => [
-                `C${idx + 1}`,
-                group.map((s) => s.name).join(', '),
-                group.reduce((a, b) => a + b.count, 0),
-                `${(mean(group.map((s) => s.overallMean).filter((v): v is number => v !== null)) ?? 0).toFixed(1)}%`,
-              ])}
-              filename="school_clusters.csv"
-            />
-          </div>
-        </div>
+        <DataTable
+          headers={['Cluster', 'Schools', 'Students', 'Mean %']}
+          rows={activeClusters.map((group, idx) => [
+            `C${idx + 1}`,
+            group.map((s) => s.name).join(', '),
+            group.reduce((a, b) => a + b.count, 0),
+            `${(mean(group.map((s) => s.overallMean).filter((v): v is number => v !== null)) ?? 0).toFixed(1)}%`,
+          ])}
+          filename="school_clusters.csv"
+        />
 
         {activeClusters.length > 0 && (
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1081,7 +1181,13 @@ export function DashboardTab({
                   </div>
                   <RadarChartSvg
                     size={220}
-                    series={[{ label: `C${idx + 1}`, values: profile, color: CHART_COLORS[idx % CHART_COLORS.length] }]}
+                    series={[
+                      {
+                        label: `C${idx + 1} mean ${masterySource === 'cdm' ? 'posterior %' : 'score %'}`,
+                        values: profile,
+                        color: CHART_COLORS[idx % CHART_COLORS.length],
+                      },
+                    ]}
                   />
                 </div>
               );
@@ -1107,45 +1213,110 @@ export function DashboardTab({
         metric={String(stats.supportRoster.length)}
         metricLabel={`of ${students.length} students`}
         metricTone="rust"
-        headline={`Students below ${thresholds.benchmark}% benchmark`}
+        headline={`Overall mean < ${thresholds.benchmark}% benchmark or ≥2 skills < ${thresholds.masteryThreshold}% mastery`}
         band="prescriptive"
         open={openSections.support ?? false}
         onToggle={(next) => onToggleSection('support', next)}
       >
-        <div className="mb-4 flex flex-wrap items-center gap-3 text-xs">
-          <label htmlFor="inlineBench" className="font-medium text-ink">
-            Support benchmark (%)
+        <div className="mb-3 flex flex-wrap items-center gap-4 text-xs">
+          <label className="flex items-center gap-2 font-medium text-ink">
+            <span>Support benchmark (%)</span>
+            <input
+              id="inlineBench"
+              type="number"
+              min={0}
+              max={100}
+              value={thresholds.benchmark}
+              onChange={(e) => onUpdateThresholds({ benchmark: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+              className="w-16 rounded border border-hairline bg-canvas px-2 py-1 font-mono text-ink"
+            />
           </label>
-          <input
-            id="inlineBench"
-            type="number"
-            min={0}
-            max={100}
-            value={thresholds.benchmark}
-            onChange={(e) => onUpdateThresholds({ benchmark: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
-            className="w-20 rounded border border-hairline bg-canvas px-2 py-1 font-mono text-ink"
-          />
+          <label className="flex items-center gap-2 font-medium text-ink">
+            <span>Mastery threshold (%)</span>
+            <input
+              id="inlineSupportMasteryThr"
+              type="number"
+              min={0}
+              max={100}
+              value={thresholds.masteryThreshold}
+              onChange={(e) =>
+                onUpdateThresholds({ masteryThreshold: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })
+              }
+              className="w-16 rounded border border-hairline bg-canvas px-2 py-1 font-mono text-ink"
+            />
+          </label>
         </div>
-        <div className="grid gap-6 lg:grid-cols-2">
-          <StackedBarChartSvg
-            items={SKILLS.map((name, j) => {
-              const vals = skillMatrix.map((r) => r?.[j]).filter((v): v is number => v !== null && v !== undefined);
-              const below = vals.filter((v) => v < thresholds.benchmark).length;
-              return { label: name, below, atOrAbove: vals.length - below };
-            })}
-          />
-          <DataTable
-            headers={['Username', 'School', 'Std', 'Skill Avg %', 'Low Skills']}
-            rows={stats.supportRoster.map((s) => [
-              s.username,
-              s.school,
-              s.std,
-              s.avg !== null ? `${s.avg.toFixed(1)}%` : '—',
-              s.belowCount,
-            ])}
-            filename="students_needing_support.csv"
-          />
+        <p className="mb-4 rounded border border-hairline bg-canvas px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
+          <span className="font-semibold text-ink">Source:</span> {stats.supportAnalysis.sourceLabel}.{' '}
+          <span className="font-medium text-ink">Low skills per student</span> are identified strictly against the{' '}
+          <span className="font-mono text-ink">{thresholds.masteryThreshold}%</span> mastery threshold (never flagging skills meeting it).{' '}
+          <span className="font-medium text-ink">Support benchmark ({thresholds.benchmark}%)</span> checks each student&apos;s overall mean skill score.
+          {stats.supportAnalysis.studentsWithMissingSkills > 0 && (
+            <> {stats.supportAnalysis.studentsWithMissingSkills} student(s) have missing skill observations, which are listed separately and excluded from low-skill counts.</>
+          )}
+        </p>
+
+        <div className="mb-5 grid gap-6 lg:grid-cols-2">
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-soft">
+              Cohort share below {thresholds.masteryThreshold}% mastery threshold
+            </h3>
+            <StackedBarChartSvg
+              items={stats.supportAnalysis.groupSummary.map((g) => ({
+                label: g.skill,
+                below: g.belowCount,
+                atOrAbove: g.metCount,
+              }))}
+              belowLabel={`Below ${thresholds.masteryThreshold}% mastery`}
+              atOrAboveLabel={`At or above ${thresholds.masteryThreshold}%`}
+              ariaLabel={`Students below ${thresholds.masteryThreshold}% mastery threshold by skill`}
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-soft">
+              Group-level low-skill summary (per skill)
+            </h3>
+            <DataTable
+              compact
+              headers={['Skill', 'Below thr.', 'Observed', 'Missing', '% Below']}
+              rows={stats.supportAnalysis.groupSummary.map((g) => [
+                g.skill,
+                g.belowCount,
+                g.observedCount,
+                g.missingCount,
+                g.belowPct !== null ? `${g.belowPct.toFixed(1)}%` : '—',
+              ])}
+              filename="support_group_summary.csv"
+            />
+          </div>
         </div>
+
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-soft">
+          Individual students needing support ({stats.supportRoster.length})
+        </h3>
+        <DataTable
+          headers={[
+            'Username',
+            'School',
+            'Std',
+            'Skill Avg %',
+            `Low skills (<${thresholds.masteryThreshold}%)`,
+            'Missing skills',
+            'Flag reason',
+          ]}
+          rows={stats.supportRoster.map((s) => [
+            s.username,
+            s.school,
+            s.std,
+            s.overallSkillMean !== null ? `${s.overallSkillMean.toFixed(1)}%` : '—',
+            s.lowSkills.length > 0
+              ? s.lowSkills.map((l) => `${l.skill} (${l.value.toFixed(1)}%)`).join(', ')
+              : 'None',
+            s.missingSkills.length > 0 ? s.missingSkills.join(', ') : '—',
+            s.flaggedReason,
+          ])}
+          filename="students_needing_support.csv"
+        />
         <AiInsightBlock
           sectionKey="support"
           sectionTitle="Students needing support"

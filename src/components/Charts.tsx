@@ -338,9 +338,13 @@ export function SimpleBarChartSvg({
 export function StackedBarChartSvg({
   items,
   ariaLabel = 'Stacked bar chart',
+  belowLabel = 'Below benchmark',
+  atOrAboveLabel = 'At or above',
 }: {
   items: Array<{ label: string; below: number; atOrAbove: number }>;
   ariaLabel?: string;
+  belowLabel?: string;
+  atOrAboveLabel?: string;
 }) {
   if (items.length === 0) return <p className="text-xs text-ink-soft">No data.</p>;
   const rowH = 26;
@@ -364,16 +368,16 @@ export function StackedBarChartSvg({
             </text>
             <rect x={left} y={4} width={wBelow} height={15} fill="var(--color-rust)">
               <title>
-                {d.label} below benchmark: {d.below} ({((d.below / tot) * 100).toFixed(1)}%)
+                {d.label} ({belowLabel.toLowerCase()}): {d.below} ({((d.below / tot) * 100).toFixed(1)}%)
               </title>
             </rect>
             <rect x={left + wBelow} y={4} width={wAbove} height={15} fill="var(--color-accent)">
               <title>
-                {d.label} at/above benchmark: {d.atOrAbove} ({((d.atOrAbove / tot) * 100).toFixed(1)}%)
+                {d.label} ({atOrAboveLabel.toLowerCase()}): {d.atOrAbove} ({((d.atOrAbove / tot) * 100).toFixed(1)}%)
               </title>
             </rect>
             <text x={left + plotW + 6} y={15} fontSize={11} fill="var(--color-ink-soft)" className="font-mono">
-              {((d.below / tot) * 100).toFixed(0)}% low
+              {d.below + d.atOrAbove === 0 ? '—' : `${((d.below / tot) * 100).toFixed(0)}% low`}
             </text>
           </g>
         );
@@ -381,11 +385,11 @@ export function StackedBarChartSvg({
       <g transform={`translate(${left}, ${h - 10})`} fontSize={10} fill="var(--color-ink-soft)">
         <rect x={0} y={-8} width={9} height={9} fill="var(--color-rust)" />
         <text x={14} y={0}>
-          Below benchmark
+          {belowLabel}
         </text>
-        <rect x={125} y={-8} width={9} height={9} fill="var(--color-accent)" />
-        <text x={139} y={0}>
-          At or above
+        <rect x={165} y={-8} width={9} height={9} fill="var(--color-accent)" />
+        <text x={179} y={0}>
+          {atOrAboveLabel}
         </text>
       </g>
     </svg>

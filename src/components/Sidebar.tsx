@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CdmValidityStatus } from '../lib/cdmProvenance';
-import { NAV_GROUPS, type NavItemConfig } from '../lib/navigation';
+import { isNavItemDatasetReady, NAV_GROUPS, type NavItemConfig } from '../lib/navigation';
 import type { WorkspaceTabId } from '../lib/types';
 
 interface SidebarProps {
@@ -127,6 +127,8 @@ export function Sidebar({
                   {group.items.map((item) => {
                     const Icon = ICONS[item.iconKey];
                     const active = activeTab === item.id;
+                    const itemReady = isNavItemDatasetReady(item, hasRaw, hasFramework);
+                    const needsHint = !itemReady ? 'Requires raw scores & Q-matrix (opens empty state)' : undefined;
                     return (
                       <button
                         key={item.id}
@@ -136,15 +138,27 @@ export function Sidebar({
                           onToggleMobile(false);
                         }}
                         aria-current={active ? 'page' : undefined}
-                        title={collapsed ? `${group.label} · ${item.label}` : undefined}
+                        data-dataset-ready={itemReady ? 'true' : 'false'}
+                        title={
+                          collapsed
+                            ? needsHint
+                              ? `${group.label} · ${item.label} — ${needsHint}`
+                              : `${group.label} · ${item.label}`
+                            : needsHint
+                        }
                         aria-label={collapsed ? item.label : undefined}
                         className={`flex w-full items-center gap-2.5 rounded px-3 py-1 text-left text-[13px] font-medium transition-colors ${
                           active
                             ? 'bg-accent-soft text-accent'
-                            : 'text-ink-soft hover:bg-panel-subtle hover:text-ink'
+                            : itemReady
+                              ? 'text-ink-soft hover:bg-panel-subtle hover:text-ink'
+                              : 'text-ink-soft/75 hover:bg-panel-subtle hover:text-ink'
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${!itemReady && !active ? 'opacity-65' : ''}`}
+                          aria-hidden="true"
+                        />
                         {!collapsed && <span className="truncate">{item.label}</span>}
                       </button>
                     );

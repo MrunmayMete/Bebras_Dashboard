@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getNavMeta, NAV_GROUPS, resolveWorkspaceTab, shouldShowFilterBar } from './navigation';
+import { getNavMeta, isNavItemDatasetReady, NAV_GROUPS, resolveWorkspaceTab, shouldShowFilterBar } from './navigation';
 
 test('NAV_GROUPS defines the five canonical groups in exact order', () => {
   assert.deepEqual(
@@ -46,6 +46,20 @@ test('getNavMeta resolves group and label for canonical and legacy tabs', () => 
   assert.equal(legacy.id, 'cohort');
   assert.equal(legacy.groupLabel, 'Learner Mastery');
   assert.equal(legacy.label, 'Cohort Overview');
+});
+
+test('isNavItemDatasetReady enforces requiresDataset without hiding setup or system routes', () => {
+  const uploadItem = NAV_GROUPS[0].items.find((i) => i.id === 'upload')!;
+  const itemsItem = NAV_GROUPS[2].items.find((i) => i.id === 'items')!;
+  const aboutItem = NAV_GROUPS[4].items.find((i) => i.id === 'about')!;
+
+  assert.equal(isNavItemDatasetReady(uploadItem, false, false), true);
+  assert.equal(isNavItemDatasetReady(aboutItem, false, false), true);
+
+  assert.equal(isNavItemDatasetReady(itemsItem, false, false), false);
+  assert.equal(isNavItemDatasetReady(itemsItem, true, false), false);
+  assert.equal(isNavItemDatasetReady(itemsItem, false, true), false);
+  assert.equal(isNavItemDatasetReady(itemsItem, true, true), true);
 });
 
 test('shouldShowFilterBar keeps setup and system views calm while showing filters on analytical pages', () => {

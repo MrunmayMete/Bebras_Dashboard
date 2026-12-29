@@ -65,7 +65,7 @@ export const NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'students',
         label: 'Per-Student Mastery',
-        instruction: 'Preview individual student performance and mastery counts from the active cohort.',
+        instruction: 'See which specific skills each student falls below the mastery cutoff in.',
         iconKey: 'users',
         requiresDataset: true,
       },
@@ -208,6 +208,14 @@ export function resolveWorkspaceTab(tab: TabId, navKey?: string): WorkspaceTabId
 export function getNavMeta(tab: TabId): NavMeta {
   const id = resolveWorkspaceTab(tab);
   return NAV_META_MAP.get(id) ?? NAV_META_MAP.get('upload')!;
+}
+
+export function isNavItemDatasetReady(
+  item: Pick<NavItemConfig, 'requiresDataset'>,
+  hasRaw: boolean,
+  hasFramework: boolean,
+): boolean {
+  return !item.requiresDataset || (hasRaw && hasFramework);
 }
 
 export function shouldShowFilterBar(tab: WorkspaceTabId): boolean {

@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowRight, RotateCcw } from 'lucide-react';
 import {
+  DEFAULT_THRESHOLDS,
   ROLE_DEFS,
   SKILLS,
   TIER_ORDER,
@@ -9,11 +10,13 @@ import {
   type MatchedQuestion,
   type RoleColumns,
   type RoleKey,
+  type SkillName,
   type WorkspaceTabId,
 } from '../lib/types';
-import { computeStudentTotalPercent, schoolLabel } from '../lib/parser';
+import { computeStudentTotalPercent } from '../lib/parser';
 import { computeQuestionDiscrimination } from '../lib/recommendations';
-import type { CdmValidationResult } from '../lib/cdmProvenance';
+import { buildCdmExportMetadata, type CdmValidationResult } from '../lib/cdmProvenance';
+import { computeStudentSupportAnalysis } from '../lib/skillInsights';
 import { DataTable } from './DataTable';
 
 function EmptyState({
@@ -181,6 +184,7 @@ interface StudentsPreviewProps {
   skillMatrix: (number | null)[][];
   identifiedQuestions: MatchedQuestion[];
   masteryThreshold: number;
+  benchmark?: number;
   masterySource: 'scoring' | 'cdm';
   cdmResult: CdmResult | null;
   cdmValidation: CdmValidationResult;
@@ -193,6 +197,7 @@ export function StudentsPreview({
   skillMatrix,
   identifiedQuestions,
   masteryThreshold,
+  benchmark = DEFAULT_THRESHOLDS.benchmark,
   masterySource,
   cdmResult,
   cdmValidation,
@@ -200,28 +205,60 @@ export function StudentsPreview({
 }: StudentsPreviewProps) {
   const showingCdm = masterySource === 'cdm' && cdmValidation.isValid;
   const cdmBlocked = masterySource === 'cdm' && !cdmValidation.isValid;
-  const previewRows = useMemo(() => {
-    return students.slice(0, 12).map((row, idx) => {
-      const uname =
-        roleCols.username >= 0 ? String(row[roleCols.username] ?? '').trim() || `Student ${idx + 1}` : `Student ${idx + 1}`;
-      const school = schoolLabel(row, roleCols.school);
-      const totalPct = computeStudentTotalPercent(row, identifiedQuestions);
-      const scores = skillMatrix[idx] ?? [];
-      const observedCount = scores.filter((v) => v !== null).length;
-      const masteredCount = scores.filter((v) => v !== null && v >= masteryThreshold).length;
-      const missingItems = identifiedQuestions.filter((q) => {
-        const s = String(row[q.colIndex] ?? '').trim();
-        return s === '' || Number.isNaN(parseFloat(s));
-      }).length;
-      return [
-        uname,
-        school,
-        totalPct !== null ? `${totalPct.toFixed(1)}%` : '—',
-        observedCount > 0 ? `${masteredCount}/${observedCount}` : '—',
-        missingItems,
-      ];
-    });
-  }, [students, roleCols, skillMatrix, identifiedQuestions, masteryThreshold]);
+  const effectiveSource: 'scoring' | 'cdm' = showingCdm ? 'cdm' : 'scoring';
+
+  const [viewFilter, setViewFilter] = useState<'all' | 'anyLow' | 'flagged'>('all');
+  const [skillFilter, setSkillFilter] = useState<'all' | SkillName>('all');
+
+  const analysis = useMemo(() => {
+    const totalPcts = students.map((row) => computeStudentTotalPercent(row, identifiedQuestions));
+    return computeStudentSupportAnalysis(
+      students,
+      roleCols,
+      skillMatrix,
+      totalPcts,
+      masteryThreshold,
+      benchmark,
+      effectiveSource,
+    );
+  }, [students, roleCols, skillMatrix, identifiedQuestions, masteryThreshold, benchmark, effectiveSource]);
+
+  const filteredStudents = useMemo(() => {
+    return analysis.allRows
+      .filter((s) => {
+        if (viewFilter === 'anyLow' && s.lowSkills.length === 0) return false;
+        if (viewFilter === 'flagged' && s.flaggedReason === 'Not flagged') return false;
+        if (skillFilter !== 'all' && !s.lowSkills.some((l) => l.skill === skillFilter)) return false;
+        return true;
+      })
+      .sort((a, b) => (a.overallSkillMean ?? 101) - (b.overallSkillMean ?? 101));
+  }, [analysis.allRows, viewFilter, skillFilter]);
+
+  const studentRows = useMemo(
+    () =>
+      filteredStudents.map((s) => [
+        s.username,
+        s.school,
+        s.overallSkillMean !== null ? `${s.overallSkillMean.toFixed(1)}%` : '—',
+        s.observedCount > 0 ? `${s.metSkillsCount}/${s.observedCount}` : '—',
+        s.lowSkills.length > 0
+          ? s.lowSkills.map((l) => `${l.skill} (${l.value.toFixed(1)}%)`).join(', ')
+          : 'None',
+        s.missingSkills.length > 0 ? s.missingSkills.join(', ') : '—',
+        s.flaggedReason === 'Not flagged' ? 'Meeting cutoff' : s.flaggedReason,
+      ]),
+    [filteredStudents],
+  );
+
+  const sortedGroupSummary = useMemo(
+    () => [...analysis.groupSummary].sort((a, b) => (b.belowPct ?? -1) - (a.belowPct ?? -1)),
+    [analysis.groupSummary],
+  );
+
+  const studentsWithAnyLow = useMemo(
+    () => analysis.allRows.filter((s) => s.lowSkills.length > 0).length,
+    [analysis.allRows],
+  );
 
   return (
     <div className="space-y-6">
@@ -229,7 +266,7 @@ export function StudentsPreview({
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">Per-Student Mastery</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            Preview individual student performance and mastery counts from the active cohort.
+            See exactly which skills each student falls below the {masteryThreshold}% mastery cutoff in.
           </p>
         </div>
         <button
@@ -258,15 +295,27 @@ export function StudentsPreview({
             </div>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-4">
             <div className="rounded border border-hairline bg-panel p-4">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Active cohort</div>
               <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">{students.length}</div>
               <div className="mt-0.5 text-xs text-ink-soft">Students matching current filters</div>
             </div>
             <div className="rounded border border-hairline bg-panel p-4">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Any skill &lt;{masteryThreshold}%</div>
+              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-rust">{studentsWithAnyLow}</div>
+              <div className="mt-0.5 text-xs text-ink-soft">
+                {students.length > 0 ? `${((studentsWithAnyLow / students.length) * 100).toFixed(1)}% of active cohort` : '—'}
+              </div>
+            </div>
+            <div className="rounded border border-hairline bg-panel p-4">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Support flagged</div>
+              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">{analysis.roster.length}</div>
+              <div className="mt-0.5 text-xs text-ink-soft">Mean &lt;{benchmark}% or ≥2 low skills</div>
+            </div>
+            <div className="rounded border border-hairline bg-panel p-4">
               <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Active construct</div>
-              <div className="mt-1 font-serif text-xl font-medium text-ink">
+              <div className="mt-1 font-serif text-lg font-medium text-ink">
                 {showingCdm ? 'DINA posterior %' : 'Observed scoring %'}
               </div>
               <div className="mt-0.5 text-xs text-ink-soft">
@@ -274,45 +323,95 @@ export function StudentsPreview({
                 {cdmBlocked ? ' · CDM unavailable' : ''}
               </div>
             </div>
-            <div className="rounded border border-hairline bg-panel p-4">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-ink-soft">Matched items</div>
-              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-ink">
-                {identifiedQuestions.length}
-              </div>
-              <div className="mt-0.5 text-xs text-ink-soft">Scoring &amp; CDM remain distinct constructs</div>
-            </div>
           </div>
 
           <section className="rounded border border-hairline bg-panel p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-serif text-lg font-medium text-ink">
-                12-student preview (showing {Math.min(12, students.length)} of {students.length} students)
+                Skills most commonly below {masteryThreshold}% (ranked)
               </h2>
-              <button
-                type="button"
-                onClick={() => onNavigate('cohort')}
-                className="text-xs font-medium text-accent hover:underline"
-              >
-                Open support roster in Cohort Overview
-              </button>
+              <span className="text-[11px] text-ink-soft">Source: {analysis.sourceLabel}</span>
             </div>
             <DataTable
               compact
-              headers={[
-                'Student',
-                'School',
-                'Overall %',
-                showingCdm ? 'CDM skills ≥ cutoff' : 'Score skills ≥ cutoff',
-                'Missing items',
-              ]}
-              rows={previewRows}
-              filename="student_mastery_preview.csv"
+              headers={['Skill', 'Below cutoff', 'Observed', 'Missing', '% Below']}
+              rows={sortedGroupSummary.map((g) => [
+                g.skill,
+                g.belowCount,
+                g.observedCount,
+                g.missingCount,
+                g.belowPct !== null ? `${g.belowPct.toFixed(1)}%` : '—',
+              ])}
+              filename="cohort_weak_skills_summary.csv"
             />
           </section>
 
-          <p className="text-xs text-ink-soft">
-            This is a 12-student preview, not the full searchable explorer. Phase 4 expands this view with search, sorting, and a Student Detail Drawer comparing observed scoring percentages and DINA posterior mastery probabilities side by side.
-          </p>
+          <section className="rounded border border-hairline bg-panel p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg font-medium text-ink">
+                  Student-by-student weak skills ({filteredStudents.length} of {students.length})
+                </h2>
+                <p className="text-[11px] text-ink-soft">
+                  Lists every observed skill scoring below the {masteryThreshold}% mastery cutoff (lowest first). Missing skills are listed separately.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="inline-flex rounded border border-hairline bg-canvas">
+                  <button
+                    type="button"
+                    onClick={() => setViewFilter('all')}
+                    aria-pressed={viewFilter === 'all'}
+                    className={`px-2.5 py-1 font-medium ${viewFilter === 'all' ? 'bg-accent text-white' : 'text-ink-soft hover:text-ink'}`}
+                  >
+                    All ({analysis.allRows.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewFilter('anyLow')}
+                    aria-pressed={viewFilter === 'anyLow'}
+                    className={`px-2.5 py-1 font-medium ${viewFilter === 'anyLow' ? 'bg-accent text-white' : 'text-ink-soft hover:text-ink'}`}
+                  >
+                    Any weak skill ({studentsWithAnyLow})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewFilter('flagged')}
+                    aria-pressed={viewFilter === 'flagged'}
+                    className={`px-2.5 py-1 font-medium ${viewFilter === 'flagged' ? 'bg-accent text-white' : 'text-ink-soft hover:text-ink'}`}
+                  >
+                    Support flagged ({analysis.roster.length})
+                  </button>
+                </div>
+                <select
+                  aria-label="Filter students weak in a specific skill"
+                  value={skillFilter}
+                  onChange={(e) => setSkillFilter(e.target.value as 'all' | SkillName)}
+                  className="rounded border border-hairline bg-canvas px-2 py-1 text-ink"
+                >
+                  <option value="all">Weak in: any skill</option>
+                  {SKILLS.map((skill) => (
+                    <option key={skill} value={skill}>
+                      Weak in: {skill}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <DataTable
+              headers={[
+                'Student',
+                'School',
+                'Skill Avg %',
+                `Skills ≥${masteryThreshold}%`,
+                `Weak / low skills (<${masteryThreshold}%)`,
+                'Missing skills',
+                'Status',
+              ]}
+              rows={studentRows}
+              filename="per_student_weak_skills.csv"
+            />
+          </section>
         </>
       )}
     </div>
@@ -570,6 +669,7 @@ export function ItemQualityPreview({
               headers={['Question', 'Tier', 'Mean %', 'Classical disc.', 'DINA s', 'DINA g', 'DINA IDI']}
               rows={rows}
               filename="item_quality_diagnostics.csv"
+              exportMetadata={buildCdmExportMetadata(cdmValidation, showCdmParams ? cdmResult?.provenance : undefined)}
             />
           </section>
 
